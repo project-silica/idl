@@ -14,6 +14,7 @@ pub mod compat;
 pub mod docgen;
 pub mod parse;
 pub mod rustgen;
+pub mod schemagen;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
