@@ -148,6 +148,15 @@ fn check_names(p: &Protocol) -> Vec<Diagnostic> {
         }
     }
     for m in p.methods() {
+        if m.name.name == "from" {
+            err(
+                m.name.span,
+                format!(
+                    "method name `{}` is reserved by the generated Rust module",
+                    m.name.name
+                ),
+            );
+        }
         for suffix in ["Request", "Reply"] {
             let t = format!("{}{suffix}", camel(&m.name.name));
             if let Some(prev) = types.insert(t.clone(), m.name.span) {

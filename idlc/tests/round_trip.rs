@@ -686,17 +686,22 @@ fn generation_is_deterministic() {
 
 #[test]
 fn generator_rejects_reserved_names() {
-    let src = "protocol x.Y version 1 {\n  struct Client { a: u8 }\n  enum E : u8 { unknown = 0 }\n  ping @1 () -> ();\n  struct PingReply {}\n}\n";
+    let src = "protocol x.Y version 1 {\n  struct Client { a: u8 }\n  enum E : u8 { unknown = 0 }\n  ping @1 () -> ();\n  struct PingReply {}\n  from @2 () -> ();\n}\n";
     let ps = idlc::compile(&[("x/y.idl".into(), src.into())]).unwrap();
     let errs = idlc::rustgen::rust(&ps[0]).unwrap_err();
     let text: Vec<String> = errs.iter().map(ToString::to_string).collect();
-    assert_eq!(errs.len(), 3, "{text:?}");
+    assert_eq!(errs.len(), 4, "{text:?}");
     assert!(
         text[0].contains("x/y.idl:2:10") && text[0].contains("`Client` is reserved"),
         "{text:?}"
     );
     assert!(text.iter().any(|t| t.contains("`Unknown`")), "{text:?}");
     assert!(text.iter().any(|t| t.contains("`PingReply`")), "{text:?}");
+    assert!(
+        text.iter()
+            .any(|t| t.contains("x/y.idl:6:3") && t.contains("`from` is reserved")),
+        "{text:?}"
+    );
 }
 
 /// A request too short to carry an ordinal, or carrying 0, is still answered,

@@ -57,7 +57,8 @@ fn fields(o: &mut String, heading: &str, fs: &[Field]) {
             .iter()
             .map(|d| d.trim())
             .collect::<Vec<_>>()
-            .join(" ");
+            .join(" ")
+            .replace('|', r"\|");
         let _ = writeln!(o, "| `{}` | `{}` | {} |", f.name.name, ty(&f.ty), meaning);
     }
     o.push('\n');
@@ -204,12 +205,13 @@ pub fn markdown(p: &Protocol) -> String {
                         .iter()
                         .map(|d| d.trim())
                         .collect::<Vec<_>>()
-                        .join(" ");
+                        .join(" ")
+                        .replace('|', r"\|");
                     let _ = writeln!(o, "| {} | `{}` | {} |", v.value.value, v.name.name, meaning);
                 }
                 let _ = writeln!(
                     o,
-                    "\nA receiver that meets a value it does not know keeps it as unknown; it is not an error.\n"
+                    "\nA caller decoding a reply keeps an unknown value as `Unknown(raw)`; a provider decoding a request rejects an unknown value with `unknown_field`.\n"
                 );
             }
             _ => {}
@@ -283,7 +285,7 @@ pub fn markdown(p: &Protocol) -> String {
          `Result<<Method>Reply, E>` when the method declares an error. For each request received, call \
          `{module}::dispatch(&mut server, request_bytes, request_caps, &mut reply_buffer, &mut reply_caps)`, which takes \
          the request's capability list by value, decodes, calls the method, encodes the reply (or the error, or \
-         `unknown_method`, `malformed_request`, `reply_too_large`) and returns the reply's length; it cannot fail. \
+         `unknown_method`, `malformed_request`, `unknown_field`, `reply_too_large`) and returns the reply's length; it cannot fail. \
          The runtime's server loop on Silica (`silica_rt::ipc::serve`) receives, calls a closure with exactly these \
          arguments, and sends the reply.\n"
     );

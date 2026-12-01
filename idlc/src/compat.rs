@@ -345,6 +345,19 @@ fn enumeration(cx: &mut Cx<'_>, o: &Enum, n: &Enum) {
         }
         last = Some((idx, &nv.name.name));
     }
+    if !o.variants.iter().any(|v| v.value.value == 0) {
+        for nv in &n.variants {
+            if nv.value.value == 0 && !o.variants.iter().any(|ov| ov.name.name == nv.name.name) {
+                cx.at_new(
+                    nv.value.span,
+                    format!(
+                        "variant `{}` of enum `{}` cannot add value 0 to an existing enum that had no 0 variant (trailing-default omission breaks older peers)",
+                        nv.name.name, n.name.name
+                    ),
+                );
+            }
+        }
+    }
 }
 
 /// Whether a value of type `ty` can reference a capability (`cap`, `cap<T>`,

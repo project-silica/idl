@@ -302,11 +302,22 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         );
     }
 
-    // Method errors name an enum of the protocol.
+    // Method errors name an enum of the protocol (and may not declare a `= 0`
+    // default variant, since canonical error encoding would elide `0`).
     for m in p.methods() {
         if let Some(err) = &m.error {
             match p.item(&err.name) {
-                Some(Item::Enum(_)) => {}
+                Some(Item::Enum(e)) => {
+                    if let Some(z) = e.variants.iter().find(|v| v.value.value == 0) {
+                        cx.err(
+                            err.span,
+                            format!(
+                                "error enum `{}` may not declare variant `{} = 0`",
+                                e.name.name, z.name.name
+                            ),
+                        );
+                    }
+                }
                 Some(_) => cx.err(
                     err.span,
                     format!("error `{}` of `{}` is not an enum", err.name, m.name.name),

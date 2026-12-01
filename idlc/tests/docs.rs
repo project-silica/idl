@@ -53,3 +53,31 @@ fn the_documentation_of_the_source_is_carried_over_verbatim() {
     assert!(page.contains("Fails with `empty` when no record is given and with"));
     assert!(page.contains("A record with one field of every non-capability type."));
 }
+
+#[test]
+fn docgen_escapes_pipes_and_states_request_unknown_enum_rejection() {
+    let src = "protocol t.Pipe version 1 {\n\
+               /// Mode A | B.\n\
+               enum Mode : u8 {\n\
+                   /// First | second.\n\
+                   one = 1,\n\
+               }\n\
+               struct S {\n\
+                   /// Left | right.\n\
+                   m: Mode,\n\
+               }\n\
+               run @1 (s: S) -> ();\n\
+               }\n";
+    let p = idlc::parse(Path::new("t/pipe.idl"), src).unwrap();
+    let md = idlc::docgen::markdown(&p);
+    assert!(md.contains(r"First \| second."), "{md}");
+    assert!(md.contains(r"Left \| right."), "{md}");
+    assert!(
+        !md.contains("A receiver that meets a value it does not know keeps it as unknown; it is not an error."),
+        "stale unknown-enum prose still present:\n{md}"
+    );
+    assert!(
+        md.contains("`unknown_field`"),
+        "Providing section must mention unknown_field:\n{md}"
+    );
+}
