@@ -1,12 +1,25 @@
 # idl
 
-Every Silica interface definition (`.idl`), the IDL compiler (`silica-idlc`)
-and the generated-binding conformance tests. This is the stable contract of the
-platform: protocols evolve additively (`spec/ARCHITECTURE.md` section 4).
+Silica's protocol definitions (`protocols/`), compiler (`idlc`), and `#![no_std]` zero-alloc runtime (`rt`). Depends on no other Silica repository. Full contract: [spec/IDL.md](../spec/IDL.md).
 
-Belongs here: protocol definitions, the compiler, its runtime support crate and
-conformance tests. Does not belong here: protocol implementations (providers
-live in their own repos), kernel code, anything depending on another Silica
-repository. `idl` depends on nothing.
+## Workspace Crates
 
-Build and test: `cargo test` (host only). License: MIT OR Apache-2.0.
+| Crate | Role |
+| --- | --- |
+| `idlc` | `silica-idlc` compiler & CLI: lexer/parser (`parse.rs`), semantic checks (`check.rs`), additive/retirement compatibility checker (`compat.rs`), Rust generator (`rustgen.rs`), Markdown doc generator (`docgen.rs`). |
+| `rt` | `silica-idl-rt`: `#![no_std]`, zero `alloc`, zero `unsafe` wire codec (`codec.rs`), framing (`message.rs`), `Array` views (`array.rs`), `ClientCore`/`Transport` (`client.rs`), and `messages` fuzz target (`rt/fuzz/`). |
+
+## Protocols (`protocols/`)
+
+- `sample/echo.idl` — conformance & wire-vector test protocol
+- `silica/block/{device,partitions}.idl`, `silica/console/{port,terminal}.idl`, `silica/device/manager.idl`, `silica/display/device.idl`, `silica/entropy/{device,source}.idl`, `silica/input/device.idl`, `silica/log/reader.idl`, `silica/net/{device,tcp}.idl`, `silica/remote/session.idl`, `silica/system/manager.idl`, `silica/watchdog/device.idl`
+
+## Local Checks
+
+```sh
+cargo test --manifest-path idl/Cargo.toml                         # parse, layout, round_trip, wire_vectors, transport, versioning, docs
+./tools/check-protocols.sh                                        # check protocol compatibility against pinned main
+./tools/fuzz.sh --repo idl --target messages                      # wire decoder & dispatch fuzzer
+```
+
+License: MIT OR Apache-2.0.
