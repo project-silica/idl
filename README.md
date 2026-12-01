@@ -6,7 +6,7 @@ Silica's protocol definitions (`protocols/`), compiler (`idlc`), and `#![no_std]
 
 | Crate | Role |
 | --- | --- |
-| `idlc` | `silica-idlc` compiler & CLI: lexer/parser (`parse.rs`), semantic checks (`check.rs`), additive/retirement compatibility checker (`compat.rs`), Rust generator (`rustgen.rs`), Markdown doc generator (`docgen.rs`). |
+| `idlc` | `silica-idlc` compiler & CLI: lexer/parser (`parse.rs`), semantic checks (`check.rs`), additive/retirement compatibility checker (`compat.rs`), Rust generator (`rustgen.rs`), Markdown doc generator (`docgen.rs`), JSON schema exporter (`schemagen.rs`). |
 | `rt` | `silica-idl-rt`: `#![no_std]`, zero `alloc`, zero `unsafe` wire codec (`codec.rs`), framing (`message.rs`), `Array` views (`array.rs`), `ClientCore`/`Transport` (`client.rs`), and `messages` fuzz target (`rt/fuzz/`). |
 
 ## Protocols (`protocols/`)
@@ -17,7 +17,7 @@ Silica's protocol definitions (`protocols/`), compiler (`idlc`), and `#![no_std]
 ## Local Checks
 
 ```sh
-cargo test --manifest-path idl/Cargo.toml                         # parse, layout, round_trip, wire_vectors, transport, versioning, docs
+cargo test --manifest-path idl/Cargo.toml                         # parse, layout, round_trip, wire_vectors, transport, versioning, docs, schema
 ./tools/check-protocols.sh                                        # check protocol compatibility against pinned main
 ./tools/fuzz.sh --repo idl --target messages                      # wire decoder & dispatch fuzzer
 ```

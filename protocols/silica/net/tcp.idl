@@ -55,7 +55,7 @@
 /// it may listen on (`listen=<port>`), or the one peer port it may connect
 /// to (`connect=<port>`), and whether it may connect to any (`connect`). A
 /// port is the owner's to give, never the first claimant's.
-protocol silica.net.Tcp version 3 {
+protocol silica.net.Tcp version 4 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The memory is not a usable frame, or is already added
@@ -173,4 +173,9 @@ protocol silica.net.Tcp version 3 {
 
     /// Stop listening; connections still waiting are reset.
     unlisten @5 (listener: u32) -> () error Error;
+
+    /// Read-only snapshot of the network stack's state (version 4): requires
+    /// the `observe` scope (`not_granted` otherwise). `ipv4` and `router` are
+    /// 0 when no DHCP lease is held.
+    inspect @10 () -> (ipv4: u32, prefix: u8, router: u32, rx_dropped: u64, active_conns: u32, time_wait_conns: u32, listeners: u32) error Error;
 }

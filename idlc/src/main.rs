@@ -6,6 +6,8 @@
 //! protocol to `<out-dir>/<a>_<b>_<name>.rs` (`spec/IDL.md` section 6).
 //! `silica-idlc docs <out-dir> <file.idl>...` writes one reference page per
 //! protocol to `<out-dir>/<full.Name>.md`, generated from the same source.
+//! `silica-idlc schema [--format json] <file.idl>...` prints a machine-readable
+//! JSON schema of the compiled protocols to stdout.
 //! `silica-idlc check-compat <old.idl> <new.idl>` checks that the new version
 //! of a protocol only adds to the old one (`spec/IDL.md` section 4); one
 //! `ERROR:` line per violation and exit 1 on any, 0 otherwise.
@@ -74,6 +76,30 @@ fn main() -> ExitCode {
             println!("silica-idlc: {} page(s) written", ps.len());
             ExitCode::SUCCESS
         }
+        Some("schema") => {
+            let mut rest = &args[1..];
+            if rest.first().is_some_and(|a| a == "--format") {
+                match rest.get(1).map(String::as_str) {
+                    Some("json") => rest = &rest[2..],
+                    _ => {
+                        eprintln!("ERROR: usage: silica-idlc schema [--format json] <file.idl>...");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            if rest.is_empty() || rest.iter().any(|f| f.starts_with("--")) {
+                eprintln!("ERROR: usage: silica-idlc schema [--format json] <file.idl>...");
+                return ExitCode::from(2);
+            }
+            let paths: Vec<PathBuf> = rest.iter().map(PathBuf::from).collect();
+            match idlc::load(&paths) {
+                Ok(ps) => {
+                    print!("{}", idlc::schemagen::json(&ps));
+                    ExitCode::SUCCESS
+                }
+                Err(errs) => report(errs),
+            }
+        }
         // Two files, optionally after `--retire`; any other option, or a
         // file named like one, is a usage error (`--retire old.idl` alone
         // compared a file named `--retire`).
@@ -103,7 +129,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "ERROR: usage: silica-idlc check <file.idl>... | silica-idlc rust <out-dir> <file.idl>... | silica-idlc docs <out-dir> <file.idl>... | silica-idlc check-compat [--retire] <old.idl> <new.idl>"
+                "ERROR: usage: silica-idlc check <file.idl>... | silica-idlc rust <out-dir> <file.idl>... | silica-idlc docs <out-dir> <file.idl>... | silica-idlc schema [--format json] <file.idl>... | silica-idlc check-compat [--retire] <old.idl> <new.idl>"
             );
             ExitCode::from(2)
         }

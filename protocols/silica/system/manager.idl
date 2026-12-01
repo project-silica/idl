@@ -15,7 +15,7 @@
 /// (`add_log`). Anything else is `refused`; `list` and `memory` answer a
 /// caller without `observe` with nothing (version 4; before, every holder
 /// could do everything, the device manager included).
-protocol silica.system.Manager version 4 {
+protocol silica.system.Manager version 5 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No service has that name.
@@ -36,6 +36,17 @@ protocol silica.system.Manager version 4 {
         /// Past the largest program the service manager takes (16 MiB), or past
         /// the memory the caller was lent (`program`, `update`).
         too_large = 6,
+    }
+
+    /// Operator policy action on remote management authority (version 5).
+    enum PolicyAction : u32 {
+        /// Query whether remote mutations are currently frozen (`observe`).
+        status = 1,
+        /// Freeze all remote mutating authority in `init` and kernel-revoke
+        /// `remote`'s device-control capability (`power`, local console only).
+        freeze_remote = 2,
+        /// Restore remote mutating authority (`power`, local console only).
+        unfreeze_remote = 3,
     }
 
     /// What a service is doing.
@@ -171,6 +182,12 @@ protocol silica.system.Manager version 4 {
     /// Run the service `name` on its program in the boot archive again,
     /// undoing every `update` of it, and restart it on that if it runs.
     revert @12 (name: string) -> () error Error;
+
+    /// Query or change the remote-operator freeze policy (version 5).
+    /// `status` requires `observe`; `freeze_remote` and `unfreeze_remote`
+    /// require `power` and are refused to `remote` itself so only the local
+    /// human operator can toggle the kill-switch.
+    policy @14 (action: PolicyAction) -> (remote_frozen: bool) error Error;
 
     /// `log_ring`, by which the log service asked for the rings given with
     /// `add_log`, retired in version 2: the service manager waits for the

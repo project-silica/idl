@@ -13,11 +13,37 @@
 /// the text from every ring, keeps the most recent 32 KiB of each service's,
 /// and puts every line on the machine's console as it was written. This is
 /// how the owner (the shell, a remote session) reads it.
-protocol silica.log.Reader version 2 {
+protocol silica.log.Reader version 3 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No service of that name writes to the log.
         no_such_source = 1,
+    }
+
+    /// Severity of a structured log record (version 3).
+    enum Level : u32 {
+        debug = 1,
+        info = 2,
+        warn = 3,
+        error = 4,
+    }
+
+    /// A structured log line emitted by a service or driver (version 3).
+    struct Record {
+        /// Monotonic global record sequence number across all sources (1-based).
+        seq: u64,
+        /// Monotonic clock nanoseconds when `logd` ingested the line.
+        mono_ns: u64,
+        /// Wall clock nanoseconds since Unix epoch (0 if wall clock is unknown).
+        wall_ns: u64,
+        /// Source directory entry generation (increments when a ring is replaced).
+        instance_gen: u32,
+        /// Inferred severity level.
+        level: Level,
+        /// Source name (`<service>` or `<service>/<driver>@<pci>`).
+        source: string,
+        /// Single sanitized log line without trailing newline.
+        msg: string,
     }
 
     /// A service the log has text from.
@@ -41,4 +67,12 @@ protocol silica.log.Reader version 2 {
     /// mark, so byte offsets still match the returned text. A valid character
     /// crossing the reply size limit is returned whole in the next reply.
     read @2 (name: string, from: u64) -> (text: string, next: u64) error Error;
+
+    /// Structured log records from sequence number `from_seq` onwards (version 3).
+    /// `source == ""` returns records from all sources; otherwise only that source
+    /// (`no_such_source` if unknown). `min_level == 0` includes all levels;
+    /// `max == 0` uses the server default page size. `next_seq` is the cursor to
+    /// pass on the next call (`== from_seq` when caught up); `dropped` is the
+    /// number of oldest records evicted from the structured ring since boot.
+    read_records @3 (source: string, from_seq: u64, min_level: u32, max: u32) -> (records: array<Record>, next_seq: u64, dropped: u64) error Error;
 }
