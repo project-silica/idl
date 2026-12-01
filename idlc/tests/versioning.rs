@@ -246,8 +246,8 @@ fn rejected() -> Vec<(&'static str, String, &'static str)> {
         ),
         (
             "error changed",
-            edit(&[V2, ("error Err;", "error Color;")]),
-            "error of method `get` changed from `Err` to `Color`",
+            edit(&[V2, ("error Err;", "error NoZero;")]),
+            "error of method `get` changed from `Err` to `NoZero`",
         ),
         (
             "error removed",
@@ -382,6 +382,17 @@ fn rejected() -> Vec<(&'static str, String, &'static str)> {
                 ),
             ]),
             "variant `green` of enum `Color` moved before `red`",
+        ),
+        (
+            "enum zero variant added to enum without zero",
+            edit(&[
+                V2,
+                (
+                    "        one = 1,\n",
+                    "        zero = 0,\n        one = 1,\n",
+                ),
+            ]),
+            "cannot add value 0",
         ),
         (
             "reserved ordinal removed",

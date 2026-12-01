@@ -268,6 +268,10 @@ fn enum_values_and_errors() {
         "protocol t.X version 1 { struct S {} m @1 () -> () error S; }",
         &[(1, 58, "not an enum")],
     );
+    rejects(
+        "protocol t.X version 1 { enum E : u8 { ok = 0 } m @1 () -> () error E; }",
+        &[(1, 69, "error enum `E` may not declare variant `ok = 0`")],
+    );
 }
 
 /// No array element carries a capability, at any depth: a rule of the
