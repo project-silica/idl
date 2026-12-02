@@ -42,8 +42,8 @@ protocol silica.system.Manager version 5 {
     enum PolicyAction : u32 {
         /// Query whether remote mutations are currently frozen (`observe`).
         status = 1,
-        /// Freeze all remote mutating authority in `init` and kernel-revoke
-        /// `remote`'s device-control capability (`power`, local console only).
+        /// Freeze all remote mutating authority: kernel-revoke every owner
+        /// capability and mint each again read-only (`power`, local console only).
         freeze_remote = 2,
         /// Restore remote mutating authority (`power`, local console only).
         unfreeze_remote = 3,
@@ -92,7 +92,9 @@ protocol silica.system.Manager version 5 {
     /// threads`, then a line per capability (`slot <i>: <type> rights
     /// <rwxg> bits <b> object <id> badge <b> depth <d>`) and per thread
     /// (`thread <id>: <state> on processor <c>, at <ip>, waiting on <id>`);
-    /// an object's id is the same in every line about it. A long answer
+    /// an object's id is the same in every line about it. `refused` to an
+    /// owner of the remote management service for a service that holds
+    /// secrets or a key of its own (version 5). A long answer
     /// comes in parts: `text` holds the lines from line `from`, and `next`
     /// is where the next part starts (0: there is none).
     describe @5 (name: string, from: u32) -> (text: string, next: u32) error Error;
@@ -185,8 +187,10 @@ protocol silica.system.Manager version 5 {
 
     /// Query or change the remote-operator freeze policy (version 5).
     /// `status` requires `observe`; `freeze_remote` and `unfreeze_remote`
-    /// require `power` and are refused to `remote` itself so only the local
-    /// human operator can toggle the kill-switch.
+    /// require `power` and are refused to every capability minted for an
+    /// owner of the remote management service, so only the local human
+    /// operator can toggle the kill-switch. A freeze revokes every owner's
+    /// capabilities at once and mints them again read-only (`observe`).
     policy @14 (action: PolicyAction) -> (remote_frozen: bool) error Error;
 
     /// `log_ring`, by which the log service asked for the rings given with

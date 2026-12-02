@@ -29,19 +29,28 @@
 ///   `peer_gone`; 2 the machine holds no capability to it, `revoked`;
 ///   3 no such channel), then the IDL reply.
 ///
-/// The owner sends one call and waits for its answer before the next.
+/// The machine answers calls in the order they came. Before version 4 the
+/// owner sent one call and waited for its answer before the next; from
+/// version 4 an owner may send calls before the answers to earlier ones
+/// come (`silica-remote update` keeps 64 KiB of `send` calls unanswered),
+/// and the machine reads no more from a session that leaves 64 KiB of
+/// answers unread. A call that needs a capability or whose answer is one
+/// is not made (`add_log`, `program`).
 /// Channel 0 is this protocol; channel n is the n-th name `protocols`
-/// answers (from 1): `silica.system.Manager` and `silica.log.Reader`, so
-/// that what the shell does at the console a session does from afar
+/// answers (from 1): `silica.system.Manager`, `silica.log.Reader`,
+/// `silica.device.Manager` and `silica.net.Tcp`, each through a capability
+/// the service manager minted for that owner alone from their line of the
+/// owners file (version 4; before, one capability for every owner, which
+/// the remote service held each owner to): its provider refuses what the
+/// owner's line does not give, and a protocol the line gives nothing of is
+/// `revoked`. So that what the shell does at the console a session does from afar
 /// (`silica-remote update` sends a program with `send`, a piece a call,
 /// then calls the manager's `update`: the remote service writes what that
 /// owner sent into memory the service manager lends it, `program`, and
-/// passes the call on). A call that needs a capability cannot be
-/// made from another machine (`add_log`, `program`): the remote service
-/// refuses it.
+/// passes the call on).
 /// `silica_remote` (system/remote/proto) implements the framing, and the
 /// host's `silica-remote` is a client written on it.
-protocol silica.remote.Session version 3 {
+protocol silica.remote.Session version 4 {
     /// Why a piece of a program was not taken (`send`, version 2) or why a
     /// policy refused a call (version 3).
     enum Error : u32 {
