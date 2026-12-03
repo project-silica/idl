@@ -1,0 +1,66 @@
+// The TPM 2.0 device class protocol (M5): hardware-backed PCR measurement,
+// secret sealing/unsealing, attestation quotes, and hardware RNG.
+
+/// A Trusted Platform Module (TPM 2.0) exposed as a capability-scoped service.
+///
+/// The driver runs in an isolated address space (`ASPACE_ISOLATED`) and speaks
+/// TPM 2.0 CRB or TIS MMIO to the hardware. Callers only exercise operations
+/// permitted by their capability's scopes (`read`, `extend`, `seal`, `random`).
+protocol silica.tpm.Device version 1 {
+    scopes {
+        /// Read device info, PCR values, and attestation quotes.
+        read = 0,
+        /// Extend PCR banks with new SHA-256 measurements.
+        extend = 1,
+        /// Seal and unseal secrets bound to PCR policy.
+        seal = 2,
+        /// Request hardware random bytes from the TPM.
+        random = 3,
+    }
+
+    /// Why a TPM operation was refused or failed.
+    enum Error : u32 {
+        /// An argument (PCR index, digest length, byte count, or blob) is invalid.
+        invalid = 1,
+        /// The TPM returned a hardware or protocol error.
+        hardware = 2,
+        /// PCR policy or integrity check failed while unsealing.
+        policy_mismatch = 3,
+        /// The TPM is busy or temporarily unable to complete the command.
+        busy = 4,
+    }
+
+    /// Static identity and interface details reported by the TPM.
+    struct Info {
+        /// 4-byte TPM manufacturer ID (ASCII big-endian, e.g. "SWTP", "INTC").
+        manufacturer: u32,
+        /// Number of SHA-256 PCRs supported (typically 24).
+        pcr_count: u32,
+        /// Interface type: 1 = CRB, 2 = TIS FIFO.
+        interface: u32,
+    }
+
+    /// Describe the TPM hardware.
+    info @1 () -> (info: Info);
+
+    /// Return `count` (1..=64) random bytes from the TPM RNG.
+    get_random @2 (count: u32) -> (bytes: bytes) error Error requires random;
+
+    /// Read the 32-byte SHA-256 digest of PCR `pcr` (0..pcr_count).
+    pcr_read @3 (pcr: u32) -> (digest: bytes) error Error requires read;
+
+    /// Extend PCR `pcr` with a 32-byte SHA-256 `digest`.
+    pcr_extend @4 (pcr: u32, digest: bytes) -> () error Error requires extend;
+
+    /// Seal `secret` (1..=128 bytes) to the current values of the PCRs selected
+    /// by `pcr_mask`, returning an authenticated opaque `blob`.
+    seal @5 (pcr_mask: u32, secret: bytes) -> (blob: bytes) error Error requires seal;
+
+    /// Unseal a `blob` previously produced by `seal`, returning the original
+    /// secret only if the current PCR values match the sealed policy.
+    unseal @6 (blob: bytes) -> (secret: bytes) error Error requires seal;
+
+    /// Produce a signed attestation quote over the PCRs in `pcr_mask` bound to
+    /// caller-supplied `nonce` (1..=64 bytes).
+    quote @7 (pcr_mask: u32, nonce: bytes) -> (attest: bytes, sig: bytes) error Error requires read;
+}

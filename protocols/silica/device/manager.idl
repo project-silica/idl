@@ -16,7 +16,7 @@
 /// class (version 3); `restart` and `describe` any device with `control`
 /// (version 2; before, any holder could open any device and restart any
 /// driver).
-protocol silica.device.Manager version 3 {
+protocol silica.device.Manager version 4 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No device with that identity has a running driver.
@@ -47,6 +47,9 @@ protocol silica.device.Manager version 3 {
         /// `silica.watchdog.Device`. Listed and opened only by the service
         /// manager.
         watchdog = 7,
+        /// A Trusted Platform Module (TPM 2.0); its driver speaks
+        /// `silica.tpm.Device` (version 4).
+        tpm = 8,
     }
 
     /// A device with a running driver.
