@@ -15,7 +15,7 @@
 /// (`add_log`). Anything else is `refused`; `list` and `memory` answer a
 /// caller without `observe` with nothing (version 4; before, every holder
 /// could do everything, the device manager included).
-protocol silica.system.Manager version 5 {
+protocol silica.system.Manager version 6 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No service has that name.
@@ -74,6 +74,24 @@ protocol silica.system.Manager version 5 {
         /// That program came by `update` (version 3), not with the boot
         /// archive.
         updated: bool,
+    }
+
+    /// Last recorded abnormal exit or fault of a service (version 6).
+    struct CrashRecord {
+        /// Service name.
+        name: string,
+        /// Monotonic nanoseconds when the crash occurred (0 if never crashed).
+        mono_ns: u64,
+        /// Service start count / instance generation that crashed.
+        instance_gen: u32,
+        /// Fault cause or non-zero exit status (truncated to u32).
+        cause: u32,
+        /// Faulting instruction pointer (0 for non-fault exit).
+        ip: u64,
+        /// Faulting virtual address (0 if not applicable).
+        addr: u64,
+        /// Human-readable fault summary.
+        summary: string,
     }
 
     /// The declared services and what each is doing, from the `from`th on,
@@ -192,6 +210,11 @@ protocol silica.system.Manager version 5 {
     /// operator can toggle the kill-switch. A freeze revokes every owner's
     /// capabilities at once and mints them again read-only (`observe`).
     policy @14 (action: PolicyAction) -> (remote_frozen: bool) error Error;
+
+    /// Return the last recorded crash or abnormal exit of service `name`
+    /// (version 6; requires `observe`). Returns a record with `mono_ns == 0`
+    /// if the service has never crashed.
+    last_crash @15 (name: string) -> (record: CrashRecord) error Error;
 
     /// `log_ring`, by which the log service asked for the rings given with
     /// `add_log`, retired in version 2: the service manager waits for the

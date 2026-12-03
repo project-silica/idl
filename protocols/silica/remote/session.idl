@@ -50,7 +50,7 @@
 /// passes the call on).
 /// `silica_remote` (system/remote/proto) implements the framing, and the
 /// host's `silica-remote` is a client written on it.
-protocol silica.remote.Session version 4 {
+protocol silica.remote.Session version 5 {
     /// Why a piece of a program was not taken (`send`, version 2) or why a
     /// policy refused a call (version 3).
     enum Error : u32 {
@@ -98,4 +98,12 @@ protocol silica.remote.Session version 4 {
     /// mutations are currently frozen by the local operator, and the maximum
     /// deployable program size in bytes (version 3).
     whoami @3 () -> (owner: string, scopes: u64, controls: string, policy: PolicyMode, frozen: bool, max_program: u64);
+
+    /// Present a human-signed approval token authorizing one subsequent
+    /// mutating call whose `plan_hash` matches (version 5). Required when the
+    /// owner's policy is `approve_mutations`. The 32-byte token is
+    /// `HMAC-BLAKE2s-256(X25519(approver_priv, machine_pub), "silica.approve.v1" || owner_pubkey || plan_hash || nonce.to_le_bytes())`.
+    /// Each `nonce` must be strictly greater than previously accepted nonces
+    /// for this owner to prevent replay.
+    approve @4 (plan_hash: bytes, nonce: u64, signature: bytes) -> () error Error;
 }
