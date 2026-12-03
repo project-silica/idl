@@ -45,8 +45,8 @@ impl echo::Server<Cap> for Server {
     }
     fn echo_records<'a>(
         &'a mut self,
-        records: Array<'a, Record<'a, Cap>, Cap>,
-    ) -> Result<EchoRecordsReply<'a, Cap>, EchoError> {
+        records: Array<'a, Record<'a>>,
+    ) -> Result<EchoRecordsReply<'a>, EchoError> {
         if records.is_empty() { Err(EchoError::Empty) } else { Ok(EchoRecordsReply { records }) }
     }
     fn echo_caps(&mut self, frame: Cap, peer: Option<Cap>, any: Cap) -> EchoCapsReply<Cap> {
@@ -76,8 +76,8 @@ fuzz_target!(|data: &[u8]| {
     }
     round_trip!(EchoRequest, msg, caps);
     round_trip!(EchoReply, msg, caps);
-    round_trip!(EchoRecordsRequest<Cap>, msg, caps);
-    round_trip!(EchoRecordsReply<Cap>, msg, caps);
+    round_trip!(EchoRecordsRequest, msg, caps);
+    round_trip!(EchoRecordsReply, msg, caps);
     round_trip!(EchoCapsRequest<Cap>, msg, caps);
     round_trip!(EchoCapsReply<Cap>, msg, caps);
 
