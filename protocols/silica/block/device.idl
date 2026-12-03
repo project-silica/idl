@@ -32,7 +32,7 @@
 /// seen by its client as `peer_gone` on the next call here; requests it had
 /// not completed are to be sent again to the provider that replaces it
 /// (reads and writes of blocks may be repeated).
-protocol silica.block.Device version 2 {
+protocol silica.block.Device version 3 {
     /// Why a call was refused.
     enum Error : u32 {
         /// Another client is connected, or this one already is.
@@ -51,6 +51,8 @@ protocol silica.block.Device version 2 {
         outside = 6,
         /// No traced request of this client's has that tag.
         no_such_request = 7,
+        /// No active namespace has that identifier (version 3).
+        no_such_namespace = 8,
     }
 
     /// What a block device is.
@@ -115,4 +117,13 @@ protocol silica.block.Device version 2 {
     /// own whatever tags other clients use; another client's traced
     /// requests can push it out of the 16.
     trace @6 (tag: u64) -> (taken: u64, started: u64, done: u64) error Error;
+
+    /// The active namespace identifiers this controller exposes (version 3).
+    /// Single-namespace block devices return `[1]`.
+    namespaces @7 () -> (ids: array<u32>);
+
+    /// A capability to this controller scoped to namespace `nsid` (version 3).
+    /// Each returned capability is an independent client of that namespace,
+    /// speaking `silica.block.Device` with `info` and block ranges for `nsid`.
+    open_namespace @8 (nsid: u32) -> (device: cap<Endpoint>) error Error;
 }
