@@ -1,0 +1,117 @@
+// Capability-native directory protocol (M5-02): replaces global `/` paths,
+// `uid`/`gid`/`chmod`, and ambient `open(path)` with per-program directory
+// capabilities narrowed by scope and revocable in O(1) via `CapRevoke`.
+
+/// A capability to a single directory subtree.
+///
+/// Every operation names a single direct child (no `/`, no `.`, no `..`, no
+/// control characters): traversal outside the granted subtree is structurally
+/// impossible. Capabilities returned by `open_dir` and `open_file` are
+/// attenuated to the intersection of the caller's scopes and `rights`.
+protocol silica.fs.Directory version 1 {
+    scopes {
+        /// Inspect directory metadata, list entries, and open children read-only.
+        read = 0,
+        /// Modify files opened through this directory and sync commits.
+        write = 1,
+        /// Create new files and subdirectories.
+        create = 2,
+        /// Unlink or rename entries.
+        delete = 3,
+        /// Administrative operations (snapshots, volume maintenance).
+        admin = 4,
+    }
+
+    /// Kind of directory entry.
+    enum EntryKind : u32 {
+        /// Regular byte-stream file (`silica.fs.File`).
+        file = 1,
+        /// Subdirectory (`silica.fs.Directory`).
+        directory = 2,
+    }
+
+    /// Why a filesystem operation was refused or failed.
+    enum Error : u32 {
+        /// No entry with that name exists in this directory.
+        not_found = 1,
+        /// An entry with that name already exists.
+        already_exists = 2,
+        /// Entry is not a directory.
+        not_a_directory = 3,
+        /// Entry is not a regular file.
+        not_a_file = 4,
+        /// Directory is not empty and cannot be unlinked.
+        not_empty = 5,
+        /// Name is empty, `.`, `..`, too long, or contains `/` or control bytes.
+        invalid_name = 6,
+        /// Volume has no free blocks remaining.
+        no_space = 7,
+        /// Underlying block device returned an I/O error.
+        io = 8,
+        /// On-disk checksum verification failed (bit-rot or media corruption).
+        corrupt = 9,
+        /// Volume or capability is read-only.
+        read_only = 10,
+        /// Service has no free capability slots for another handle.
+        no_room = 11,
+    }
+
+    /// Metadata of a file or directory.
+    struct Stat {
+        /// Stable inode identifier within the volume.
+        id: u64,
+        /// File or directory.
+        kind: EntryKind,
+        /// Logical byte length (for files) or entry count (for directories).
+        size: u64,
+        /// Commit generation that last modified this object.
+        generation: u64,
+        /// Monotonic/wall timestamp of last modification (ns).
+        modified_ns: u64,
+    }
+
+    /// One child entry returned by `list`.
+    struct DirEntry {
+        /// Direct child name (UTF-8, single component).
+        name: string,
+        /// Stable inode identifier.
+        id: u64,
+        /// File or directory.
+        kind: EntryKind,
+        /// Logical byte length (files) or child count (directories).
+        size: u64,
+    }
+
+    /// Return metadata for this directory.
+    stat @1 () -> (stat: Stat) error Error requires read;
+
+    /// List entries starting at index `from`, as many as fit a message;
+    /// `next` is the cursor for the next page (0 when complete).
+    list @2 (from: u32) -> (entries: array<DirEntry>, next: u32) error Error requires read;
+
+    /// Open an existing file in this directory, returning a `silica.fs.File`
+    /// capability attenuated to `caller_scopes & rights`.
+    open_file @3 (name: string, rights: u32) -> (file: cap<Endpoint>) error Error requires read;
+
+    /// Open an existing subdirectory, returning a `silica.fs.Directory`
+    /// capability attenuated to `caller_scopes & rights`.
+    open_dir @4 (name: string, rights: u32) -> (dir: cap<Endpoint>) error Error requires read;
+
+    /// Create a new empty regular file and return a `silica.fs.File` capability.
+    create_file @5 (name: string) -> (file: cap<Endpoint>) error Error requires create;
+
+    /// Create a new empty subdirectory and return a `silica.fs.Directory` capability.
+    create_dir @6 (name: string) -> (dir: cap<Endpoint>) error Error requires create;
+
+    /// Remove a file or empty subdirectory from this directory.
+    unlink @7 (name: string) -> () error Error requires delete;
+
+    /// Atomically rename an entry within this directory.
+    rename @8 (old_name: string, new_name: string) -> () error Error requires write & delete;
+
+    /// Commit pending mutations to durable storage (CoW superblock barrier).
+    sync @9 () -> () error Error requires write;
+
+    /// Report volume block usage and current commit generation.
+    stats @10 () -> (total_blocks: u64, free_blocks: u64, generation: u64) error Error requires read;
+}
