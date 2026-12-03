@@ -39,8 +39,8 @@ impl echo::Server<Cap> for EchoServer {
 
     fn echo_records<'a>(
         &'a mut self,
-        records: Array<'a, Record<'a, Cap>, Cap>,
-    ) -> Result<EchoRecordsReply<'a, Cap>, EchoError> {
+        records: Array<'a, Record<'a>>,
+    ) -> Result<EchoRecordsReply<'a>, EchoError> {
         if records.is_empty() {
             Err(EchoError::Empty)
         } else {
@@ -73,7 +73,7 @@ fn a_request_with_an_unknown_enum_value_is_refused() {
         .expect("known kinds only");
     assert_eq!(r.records.len(), 1);
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
-    let mut cl = CapList::new();
+    let mut cl: CapList<Cap> = CapList::new();
     let rep = EchoRecordsReply {
         records: Array::new(&recs[1..]),
     };
@@ -111,7 +111,7 @@ impl Transport<Cap> for Loopback {
 const TAGS_A: [&str; 2] = ["alpha", "beta"];
 const TAGS_B: [&str; 0] = [];
 
-fn records() -> [Record<'static, Cap>; 2] {
+fn records() -> [Record<'static>; 2] {
     [
         Record {
             kind: Kind::Tagged,
@@ -158,7 +158,7 @@ fn caps(n: u32) -> [Cap; 3] {
 
 /// [`records`] with the second one's kind known: what a request may carry
 /// (one with a kind the provider does not know is refused).
-fn known_records() -> [Record<'static, Cap>; 2] {
+fn known_records() -> [Record<'static>; 2] {
     let [a, b] = records();
     [
         a,
@@ -178,7 +178,7 @@ fn all_messages() -> Vec<(&'static str, Vec<u8>, CapList<Cap>)> {
     let mut out = Vec::new();
     let mut push = |name: &'static str, f: &dyn Fn(&mut [u8], &mut CapList<Cap>) -> usize| {
         let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
-        let mut cl = CapList::new();
+        let mut cl: CapList<Cap> = CapList::new();
         let n = f(&mut buf, &mut cl);
         out.push((name, buf[..n].to_vec(), cl));
     };
@@ -263,7 +263,7 @@ fn header_payload_len(msg: &mut [u8]) {
 #[test]
 fn echo_round_trip() {
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
-    let mut cl = CapList::new();
+    let mut cl: CapList<Cap> = CapList::new();
     let recs = records();
     let [c0, c1, c2] = caps(1);
 
@@ -300,7 +300,7 @@ fn echo_round_trip() {
     let got = EchoRecordsRequest::decode_message(&buf[..n], cl.clone()).unwrap();
     assert_eq!(got, req);
     assert_eq!(got.records.len(), 2);
-    let back: Vec<Record<'_, Cap>> = got.records.iter().collect();
+    let back: Vec<Record<'_>> = got.records.iter().collect();
     assert_eq!(back, known.to_vec());
     assert_eq!(back[0].tags.iter().collect::<Vec<_>>(), TAGS_A.to_vec());
 
@@ -494,7 +494,7 @@ fn rejects_truncated() {
 fn one_record_request() -> (Vec<u8>, usize) {
     let recs = records();
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
-    let mut cl = CapList::new();
+    let mut cl: CapList<Cap> = CapList::new();
     let n = EchoRecordsRequest {
         records: Array::new(&recs[..1]),
     }
@@ -590,7 +590,7 @@ fn rejects_malformed() {
     // Capabilities: in encoding order, each referenced exactly once, at most 4.
     let [c0, c1, c2] = caps(1);
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
-    let mut cl = CapList::new();
+    let mut cl: CapList<Cap> = CapList::new();
     let n = EchoCapsRequest {
         frame: c0.clone(),
         peer: Some(c1.clone()),

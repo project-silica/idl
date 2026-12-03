@@ -64,6 +64,10 @@ fn main() {
         &manifest.join("tests").join("transport"),
         &out.join("transport"),
     );
+    generate(
+        &manifest.join("tests").join("ergonomics"),
+        &out.join("ergonomics"),
+    );
     for v in ["v1", "v2"] {
         generate(
             &manifest.join("tests").join("versions").join(v),

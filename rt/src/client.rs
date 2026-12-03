@@ -35,6 +35,9 @@ pub enum TransportError {
     /// the provider is older than the caller and did nothing (status
     /// `unknown_field`, `spec/IDL.md` section 4).
     UnknownField,
+    /// The caller's badge lacks the scope required by the method (status
+    /// `permission_denied`).
+    PermissionDenied,
 }
 
 impl fmt::Display for TransportError {
@@ -49,6 +52,7 @@ impl fmt::Display for TransportError {
             TransportError::MalformedRequest => "malformed_request",
             TransportError::ReplyTooLarge => "reply_too_large",
             TransportError::UnknownField => "unknown_field",
+            TransportError::PermissionDenied => "permission_denied",
         })
     }
 }
@@ -114,6 +118,70 @@ impl<T, C> ClientCore<T, C> {
     }
 }
 
+/// Executes one RPC call using a caller-supplied message buffer `buf`
+/// (which should be at least [`MAX_MESSAGE`] bytes to hold full replies).
+pub fn call_with_buf<
+    'b,
+    T: Transport<C>,
+    C: Capability,
+    Q: Encode<C>,
+    R: Decode<'b, C>,
+    E: Decode<'b, C>,
+>(
+    transport: &mut T,
+    buf: &'b mut [u8],
+    ordinal: u32,
+    version: u32,
+    params: Q,
+) -> Result<R, CallError<E>> {
+    let mut caps = CapList::new();
+    let n = encode_request(buf, &mut caps, ordinal, version, params)
+        .map_err(|_| CallError::Transport(TransportError::TooLarge))?;
+    let mut reply_caps = CapList::new();
+    let m = transport
+        .call(buf, n, caps, &mut reply_caps)
+        .map_err(CallError::Transport)?;
+    let msg = buf
+        .get(..m)
+        .ok_or(CallError::Transport(TransportError::MalformedReply))?;
+    decode_reply(msg, reply_caps, ordinal)
+}
+
+/// A buffer-decoupled client core that borrows its scratch message buffer
+/// instead of embedding [`MAX_MESSAGE`] bytes inline.
+pub struct BorrowedClientCore<'b, T, C> {
+    pub transport: T,
+    message: &'b mut [u8],
+    _caps: PhantomData<fn(C)>,
+}
+
+impl<'b, T, C> BorrowedClientCore<'b, T, C> {
+    pub fn new(transport: T, message: &'b mut [u8]) -> Self {
+        Self {
+            transport,
+            message,
+            _caps: PhantomData,
+        }
+    }
+
+    /// Zero the borrowed message buffer.
+    pub fn wipe(&mut self) {
+        self.message.fill(0);
+        core::hint::black_box(&mut *self.message);
+    }
+}
+
+impl<'b, T: Transport<C>, C: Capability> BorrowedClientCore<'b, T, C> {
+    pub fn call<'s, Q: Encode<C>, R: Decode<'s, C>, E: Decode<'s, C>>(
+        &'s mut self,
+        ordinal: u32,
+        version: u32,
+        params: Q,
+    ) -> Result<R, CallError<E>> {
+        call_with_buf(&mut self.transport, self.message, ordinal, version, params)
+    }
+}
+
 impl<T: Transport<C>, C: Capability> ClientCore<T, C> {
     /// Calls method `ordinal` with `params`; returns the decoded results,
     /// the method's error `E`, or a transport error. `params` and its
@@ -125,19 +193,12 @@ impl<T: Transport<C>, C: Capability> ClientCore<T, C> {
         version: u32,
         params: Q,
     ) -> Result<R, CallError<E>> {
-        let mut caps = CapList::new();
-        let n = encode_request(&mut self.message, &mut caps, ordinal, version, params)
-            .map_err(|_| CallError::Transport(TransportError::TooLarge))?;
-        let mut reply_caps = CapList::new();
-        let m = self
-            .transport
-            .call(&mut self.message, n, caps, &mut reply_caps)
-            .map_err(CallError::Transport)?;
-        let this: &'s Self = self;
-        let msg = this
-            .message
-            .get(..m)
-            .ok_or(CallError::Transport(TransportError::MalformedReply))?;
-        decode_reply(msg, reply_caps, ordinal)
+        call_with_buf(
+            &mut self.transport,
+            &mut self.message,
+            ordinal,
+            version,
+            params,
+        )
     }
 }

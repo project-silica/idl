@@ -35,7 +35,19 @@ fn write_protocol(out: &mut String, p: &Protocol) {
     let _ = write!(out, ",\"version\":{}", p.version.value);
     out.push_str(",\"doc\":");
     write_docs(out, &p.docs);
-    out.push_str(",\"enums\":[");
+    out.push_str(",\"scopes\":[");
+    for (i, s) in p.scope_entries().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"name\":");
+        write_str(out, &s.name.name);
+        let _ = write!(out, ",\"bit\":{}", s.bit.value);
+        out.push_str(",\"doc\":");
+        write_docs(out, &s.docs);
+        out.push('}');
+    }
+    out.push_str("],\"enums\":[");
     for (i, e) in p.enums().enumerate() {
         if i > 0 {
             out.push(',');
@@ -111,6 +123,32 @@ fn write_method(out: &mut String, m: &Method) {
     out.push_str(",\"error\":");
     match &m.error {
         Some(e) => write_str(out, &e.name),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"requires\":");
+    match &m.requires {
+        Some(req) => {
+            out.push('[');
+            for (i, conj) in req.any_of.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push('[');
+                for (j, id) in conj.iter().enumerate() {
+                    if j > 0 {
+                        out.push(',');
+                    }
+                    write_str(out, &id.name);
+                }
+                out.push(']');
+            }
+            out.push(']');
+        }
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"deprecated\":");
+    match &m.deprecated {
+        Some(dep) => write_str(out, dep.reason.as_deref().unwrap_or("")),
         None => out.push_str("null"),
     }
     out.push('}');

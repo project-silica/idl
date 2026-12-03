@@ -6,14 +6,15 @@ use std::path::Path;
 
 use super::Diagnostic;
 use super::ast::{
-    Enum, Field, Ident, Int, Item, Method, ObjType, PName, Protocol, Reserved, Span, Struct, Type,
-    TypeKind, Variant, Width,
+    Deprecation, Enum, Field, Ident, Int, Item, Method, ObjType, PName, Protocol, Reserved, Scope,
+    ScopeExpr, Scopes, Span, Struct, Type, TypeKind, Variant, Width,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Tok {
     Ident(String),
     Int(u64),
+    Str(String),
     Doc(String),
     Punct(char),
     Arrow,
@@ -25,6 +26,7 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("`{s}`"),
             Tok::Int(v) => format!("integer `{v}`"),
+            Tok::Str(s) => format!("string \"{s}\""),
             Tok::Doc(_) => "a doc comment".to_string(),
             Tok::Punct(c) => format!("`{c}`"),
             Tok::Arrow => "`->`".to_string(),
@@ -110,13 +112,57 @@ fn lex(src: &str) -> PResult<Vec<Token>> {
                 }),
                 Err(e) => return Err((span, format!("{e}: `{s}`"))),
             }
+        } else if c == '"' {
+            i += 1;
+            let mut s = String::new();
+            let mut closed = false;
+            while i < chars.len() {
+                match chars[i] {
+                    '"' => {
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                    '\\' => {
+                        i += 1;
+                        if i >= chars.len() {
+                            return Err((span, "unterminated string literal".into()));
+                        }
+                        match chars[i] {
+                            '"' => s.push('"'),
+                            '\\' => s.push('\\'),
+                            'n' => s.push('\n'),
+                            't' => s.push('\t'),
+                            other => {
+                                return Err((
+                                    span,
+                                    format!("unsupported escape `\\{other}` in string literal"),
+                                ));
+                            }
+                        }
+                        i += 1;
+                    }
+                    '\n' => return Err((span, "unterminated string literal".into())),
+                    other => {
+                        s.push(other);
+                        i += 1;
+                    }
+                }
+            }
+            if !closed {
+                return Err((span, "unterminated string literal".into()));
+            }
+            out.push(Token {
+                tok: Tok::Str(s),
+                span,
+            });
         } else if c == '-' && chars.get(i + 1) == Some(&'>') {
             i += 2;
             out.push(Token {
                 tok: Tok::Arrow,
                 span,
             });
-        } else if "{}()<>@:;,=.".contains(c) {
+        } else if "{}()<>@:;,=.|&".contains(c) {
             i += 1;
             out.push(Token {
                 tok: Tok::Punct(c),
@@ -309,8 +355,35 @@ impl Parser {
                 variants,
             }));
         }
+        let scopes_form = self.is_word("scopes") && *self.peek_at(1) == Tok::Punct('{');
+        if scopes_form {
+            let span = self.bump().span;
+            self.punct('{')?;
+            let mut entries = Vec::new();
+            while !self.is_punct('}') {
+                let sdocs = self.docs();
+                let name = self.ident()?;
+                self.punct('=')?;
+                let bit = self.int()?;
+                entries.push(Scope {
+                    docs: sdocs,
+                    name,
+                    bit,
+                });
+                if !self.is_punct(',') {
+                    break;
+                }
+                self.bump();
+            }
+            self.punct('}')?;
+            return Ok(Item::Scopes(Scopes {
+                docs,
+                span,
+                entries,
+            }));
+        }
         if !matches!(self.peek(), Tok::Ident(_)) {
-            return self.unexpected("a method, `reserved`, `struct` or `enum`");
+            return self.unexpected("a method, `reserved`, `scopes`, `struct` or `enum`");
         }
         let name = self.ident()?;
         self.punct('@')?;
@@ -331,6 +404,30 @@ impl Parser {
         } else {
             None
         };
+        let requires = if self.is_word("requires") {
+            let span = self.bump().span;
+            let mut any_of = vec![self.scope_conjunction()?];
+            while self.is_punct('|') {
+                self.bump();
+                any_of.push(self.scope_conjunction()?);
+            }
+            Some(ScopeExpr { span, any_of })
+        } else {
+            None
+        };
+        let deprecated = if self.is_word("deprecated") {
+            let span = self.bump().span;
+            let reason = match self.peek().clone() {
+                Tok::Str(s) => {
+                    self.bump();
+                    Some(s)
+                }
+                _ => None,
+            };
+            Some(Deprecation { span, reason })
+        } else {
+            None
+        };
         self.punct(';')?;
         Ok(Item::Method(Method {
             docs,
@@ -339,7 +436,18 @@ impl Parser {
             params,
             results,
             error,
+            requires,
+            deprecated,
         }))
+    }
+
+    fn scope_conjunction(&mut self) -> PResult<Vec<Ident>> {
+        let mut all = vec![self.ident()?];
+        while self.is_punct('&') {
+            self.bump();
+            all.push(self.ident()?);
+        }
+        Ok(all)
     }
 
     /// `fields?` up to (not including) `close`.

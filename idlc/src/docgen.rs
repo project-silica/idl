@@ -155,9 +155,49 @@ pub fn markdown(p: &Protocol) -> String {
     let _ = writeln!(o, "# {} (version {})\n", p.name, p.version.value);
     docs(&mut o, &p.docs);
 
+    if p.scope_entries().next().is_some() {
+        let _ = writeln!(o, "## Scopes\n");
+        let _ = writeln!(o, "| Bit | Name | Meaning |\n| --- | --- | --- |");
+        for s in p.scope_entries() {
+            let meaning = s
+                .docs
+                .iter()
+                .map(|d| d.trim())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace('|', r"\|");
+            let _ = writeln!(o, "| {} | `{}` | {} |", s.bit.value, s.name.name, meaning);
+        }
+        o.push('\n');
+    }
+
     let _ = writeln!(o, "## Methods\n");
     for m in p.methods() {
         let _ = writeln!(o, "### `{}` (ordinal {})\n", m.name.name, m.ordinal.value);
+        if let Some(dep) = &m.deprecated {
+            match &dep.reason {
+                Some(reason) => {
+                    let _ = writeln!(o, "**Deprecated:** {reason}\n");
+                }
+                None => {
+                    let _ = writeln!(o, "**Deprecated.**\n");
+                }
+            }
+        }
+        if let Some(req) = &m.requires {
+            let expr = req
+                .any_of
+                .iter()
+                .map(|conj| {
+                    conj.iter()
+                        .map(|id| format!("`{}`", id.name))
+                        .collect::<Vec<_>>()
+                        .join(" & ")
+                })
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let _ = writeln!(o, "Requires scope: {expr}.\n");
+        }
         docs(&mut o, &m.docs);
         fields(&mut o, "Parameters", &m.params);
         fields(&mut o, "Results", &m.results);
@@ -230,7 +270,8 @@ pub fn markdown(p: &Protocol) -> String {
          | `unknown_method` | The provider does not implement the method (it is older than the caller). |\n\
          | `malformed_request` | The provider could not decode the request. |\n\
          | `unknown_field` | The request carries a field or an enum value the provider does not know (it is older than the caller); nothing was done. |\n\
-         | `reply_too_large` | The provider's reply exceeded the message limits. |\n\n\
+         | `reply_too_large` | The provider's reply exceeded the message limits. |\n\
+         | `permission_denied` | The caller's badge lacks the scope required by the method. |\n\n\
          None of them carries reply data. A method is safe to retry after any of them unless its description says otherwise.\n"
     );
 

@@ -15,14 +15,24 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use super::Diagnostic;
-use super::ast::{Field, Item, Protocol, Span, Type, TypeKind};
+use super::ast::{Deprecation, Field, Item, Method, Protocol, ScopeExpr, Span, Type, TypeKind};
 use super::check::to_snake_case;
 
 const RT: &str = "::silica_idl_rt";
 
 /// Type names every generated module defines itself or uses as generic
 /// parameters; no struct or enum of a protocol may take one.
-pub const RESERVED_TYPE_NAMES: &[&str] = &["C", "Client", "S", "Server", "T"];
+pub const RESERVED_TYPE_NAMES: &[&str] = &[
+    "BorrowedClient",
+    "C",
+    "CallerServer",
+    "Client",
+    "Protocol",
+    "S",
+    "Server",
+    "T",
+    "TypedEndpoint",
+];
 
 /// Name of the generated module: the last protocol name segment in
 /// `snake_case` (`sample.Echo` -> `echo`).
@@ -260,7 +270,7 @@ impl Gen<'_> {
             },
             TypeKind::Array(_) => Needs {
                 lt: true,
-                cap: true,
+                cap: false,
             },
             TypeKind::Option(t) => self.needs(t),
             TypeKind::Cap(_) | TypeKind::Endpoint(_) => Needs {
@@ -289,7 +299,7 @@ impl Gen<'_> {
             TypeKind::Bool => "bool".into(),
             TypeKind::String => format!("&{lt} str"),
             TypeKind::Bytes => format!("&{lt} [u8]"),
-            TypeKind::Array(t) => format!("{RT}::Array<{lt}, {}, C>", self.ty(t, lt)),
+            TypeKind::Array(t) => format!("{RT}::Array<{lt}, {}>", self.ty(t, lt)),
             TypeKind::Option(t) => format!("::core::option::Option<{}>", self.ty(t, lt)),
             TypeKind::Cap(_) | TypeKind::Endpoint(_) => "C".into(),
             TypeKind::Named(n) => match self.p.item(&n.name) {
@@ -320,6 +330,33 @@ impl Gen<'_> {
             "    /// Protocol version this module was generated from; sent in every header."
         );
         let _ = writeln!(o, "    pub const VERSION: u32 = {};", p.version.value);
+        let _ = writeln!(o, "    /// Zero-sized marker type for `{}`.", p.name);
+        let _ = writeln!(o, "    #[derive(Clone, Copy, Debug, PartialEq, Eq)]");
+        let _ = writeln!(o, "    pub struct Protocol;");
+        let _ = writeln!(
+            o,
+            "    /// Capability handle tagged at compile time with `{}`.",
+            p.name
+        );
+        let _ = writeln!(
+            o,
+            "    pub type TypedEndpoint<C> = {RT}::TypedEndpoint<Protocol, C>;"
+        );
+        if p.scope_entries().next().is_some() {
+            let _ = writeln!(o);
+            let _ = writeln!(o, "    /// Scope bitmasks declared by `{}`.", p.name);
+            let _ = writeln!(o, "    pub mod scope {{");
+            for s in p.scope_entries() {
+                docs(&mut o, "        ", &s.docs);
+                let _ = writeln!(
+                    o,
+                    "        pub const {}: u64 = 1u64 << {};",
+                    s.name.name.to_ascii_uppercase(),
+                    s.bit.value
+                );
+            }
+            let _ = writeln!(o, "    }}");
+        }
         self.out = o;
         for item in &p.items {
             match item {
@@ -327,7 +364,7 @@ impl Gen<'_> {
                     self.record(&s.docs, &s.name.name, &s.fields);
                 }
                 Item::Enum(_) => self.enumeration(item),
-                Item::Method(_) | Item::Reserved(_) => {}
+                Item::Method(_) | Item::Reserved(_) | Item::Scopes(_) => {}
             }
         }
         for m in p.methods() {
@@ -364,13 +401,7 @@ impl Gen<'_> {
         let mut o = String::new();
         o.push('\n');
         docs(&mut o, "    ", d);
-        // A struct that has the parameter `C` only through arrays carries no
-        // capability, so it is Clone, PartialEq and Debug whatever `C` is: a
-        // derive would demand them of `C`.
-        let manual = n.cap && !fields.iter().any(|f| carries_cap(self.p, &f.ty));
-        if !manual {
-            let _ = writeln!(o, "    #[derive(Clone, Debug, PartialEq)]");
-        }
+        let _ = writeln!(o, "    #[derive(Clone, Debug, PartialEq)]");
         let _ = writeln!(o, "    pub struct {name}{} {{", n.decl());
         for f in fields {
             docs(&mut o, "        ", &f.docs);
@@ -378,49 +409,6 @@ impl Gen<'_> {
         }
         let _ = writeln!(o, "    }}");
         let ty = format!("{name}{}", n.args("'a"));
-        if manual {
-            let decl = n.decl();
-            let _ = writeln!(o);
-            let _ = writeln!(o, "    impl{decl} ::core::clone::Clone for {ty} {{");
-            let _ = writeln!(o, "        fn clone(&self) -> Self {{");
-            let _ = writeln!(o, "            Self {{");
-            for f in fields {
-                let _ = writeln!(
-                    o,
-                    "                {0}: ::core::clone::Clone::clone(&self.{0}),",
-                    f.name.name
-                );
-            }
-            let _ = writeln!(o, "            }}");
-            let _ = writeln!(o, "        }}");
-            let _ = writeln!(o, "    }}");
-            let _ = writeln!(o);
-            let _ = writeln!(o, "    impl{decl} ::core::cmp::PartialEq for {ty} {{");
-            let _ = writeln!(o, "        fn eq(&self, other: &Self) -> bool {{");
-            let mut conds: Vec<String> = fields
-                .iter()
-                .map(|f| format!("self.{0} == other.{0}", f.name.name))
-                .collect();
-            if conds.is_empty() {
-                conds.push("true".into());
-            }
-            let _ = writeln!(o, "            {}", conds.join(" && "));
-            let _ = writeln!(o, "        }}");
-            let _ = writeln!(o, "    }}");
-            let _ = writeln!(o);
-            let _ = writeln!(o, "    impl{decl} ::core::fmt::Debug for {ty} {{");
-            let _ = writeln!(
-                o,
-                "        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{"
-            );
-            let _ = write!(o, "            f.debug_struct(\"{name}\")");
-            for fl in fields {
-                let _ = write!(o, ".field(\"{0}\", &self.{0})", fl.name.name);
-            }
-            let _ = writeln!(o, ".finish()");
-            let _ = writeln!(o, "        }}");
-            let _ = writeln!(o, "    }}");
-        }
         let enc_decl = if n.lt {
             format!("<'a, C: {RT}::Capability>")
         } else {
@@ -456,6 +444,28 @@ impl Gen<'_> {
         }
         let _ = writeln!(o, "            e.truncate(keep);");
         let _ = writeln!(o, "            e.end_list(at)");
+        let _ = writeln!(o, "        }}");
+        let _ = writeln!(o);
+        let _ = writeln!(o, "        fn encoded_len(&self) -> usize {{");
+        if fields.is_empty() {
+            let _ = writeln!(o, "            4");
+        } else {
+            let _ = writeln!(o, "            let mut len = 4usize;");
+            let _ = writeln!(o, "            let mut keep = 4usize;");
+            for f in fields {
+                let _ = writeln!(
+                    o,
+                    "            len += {RT}::Encode::<C>::encoded_len(&self.{});",
+                    f.name.name
+                );
+                let _ = writeln!(
+                    o,
+                    "            if !{RT}::Encode::<C>::is_default(&self.{}) {{ keep = len; }}",
+                    f.name.name
+                );
+            }
+            let _ = writeln!(o, "            keep");
+        }
         let _ = writeln!(o, "        }}");
         let _ = writeln!(o);
         let _ = writeln!(o, "        fn is_default(&self) -> bool {{");
@@ -554,6 +564,18 @@ impl Gen<'_> {
         let _ = writeln!(o, "    impl{} {name}{} {{", n.decl(), n.args("'a"));
         let _ = writeln!(o, "        /// Method ordinal.");
         let _ = writeln!(o, "        pub const ORDINAL: u32 = {ord};");
+        let _ = writeln!(o);
+        let cap_ty = if n.cap { "C" } else { "::silica_idl_rt::NoCap" };
+        let _ = writeln!(
+            o,
+            "        /// Exact encoded message length in bytes, including the 16-byte header."
+        );
+        let _ = writeln!(o, "        pub fn encoded_len(&self) -> usize {{");
+        let _ = writeln!(
+            o,
+            "            {RT}::HEADER_LEN + {RT}::Encode::<{cap_ty}>::encoded_len(self)"
+        );
+        let _ = writeln!(o, "        }}");
         let _ = writeln!(o);
         let what = if reply { "an `ok` reply" } else { "a request" };
         let _ = writeln!(
@@ -660,6 +682,10 @@ impl Gen<'_> {
         );
         let _ = writeln!(o, "            {RT}::Encode::<C>::encode(&self.raw(), e)");
         let _ = writeln!(o, "        }}");
+        let _ = writeln!(o);
+        let _ = writeln!(o, "        fn encoded_len(&self) -> usize {{");
+        let _ = writeln!(o, "            ::core::mem::size_of::<{w}>()");
+        let _ = writeln!(o, "        }}");
         if e.variants.iter().any(|v| v.value.value == 0) {
             let _ = writeln!(o);
             let _ = writeln!(o, "        fn is_default(&self) -> bool {{");
@@ -748,6 +774,62 @@ impl Gen<'_> {
             let rn = self.needs_fields(&m.results);
             let err = self.error_type(m.error.as_ref().map(|e| e.name.as_str()));
             docs(&mut o, "        ", &m.docs);
+            write_deprecated(&mut o, "        ", m.deprecated.as_ref());
+            let _ = writeln!(
+                o,
+                "        pub fn {}<'s>(&'s mut self{}) -> ::core::result::Result<{rep}{}, {RT}::CallError<{err}>> {{",
+                m.name.name,
+                self.params(&m.params, "'_"),
+                rn.args("'s")
+            );
+            let names: Vec<&str> = m.params.iter().map(|f| f.name.name.as_str()).collect();
+            let _ = writeln!(
+                o,
+                "            self.core.call({}, VERSION, {}Request {{ {} }})",
+                m.ordinal.value,
+                camel(&m.name.name),
+                names.join(", ")
+            );
+            let _ = writeln!(o, "        }}");
+        }
+        let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "    /// Buffer-decoupled client of `{}`: borrows a caller-supplied message buffer instead of embedding 4 KiB.",
+            p.name
+        );
+        let _ = writeln!(o, "    pub struct BorrowedClient<'b, T, C> {{");
+        let _ = writeln!(o, "        pub core: {RT}::BorrowedClientCore<'b, T, C>,");
+        let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(o, "    impl<'b, T, C> BorrowedClient<'b, T, C> {{");
+        let _ = writeln!(
+            o,
+            "        pub fn new(transport: T, buf: &'b mut [u8]) -> Self {{"
+        );
+        let _ = writeln!(
+            o,
+            "            Self {{ core: {RT}::BorrowedClientCore::new(transport, buf) }}"
+        );
+        let _ = writeln!(o, "        }}");
+        let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "    impl<'b, T: {RT}::Transport<C>, C: {RT}::Capability> BorrowedClient<'b, T, C> {{"
+        );
+        let mut first = true;
+        for m in p.methods() {
+            if !first {
+                let _ = writeln!(o);
+            }
+            first = false;
+            let rep = format!("{}Reply", camel(&m.name.name));
+            let rn = self.needs_fields(&m.results);
+            let err = self.error_type(m.error.as_ref().map(|e| e.name.as_str()));
+            docs(&mut o, "        ", &m.docs);
+            write_deprecated(&mut o, "        ", m.deprecated.as_ref());
             let _ = writeln!(
                 o,
                 "        pub fn {}<'s>(&'s mut self{}) -> ::core::result::Result<{rep}{}, {RT}::CallError<{err}>> {{",
@@ -778,6 +860,7 @@ impl Gen<'_> {
             "    /// Provider side of `{}`: one method per protocol method. [`dispatch`] calls it.",
             p.name
         );
+        let _ = writeln!(o, "    #[allow(deprecated)]");
         let _ = writeln!(o, "    pub trait Server<C: {RT}::Capability> {{");
         let mut first = true;
         for m in p.methods() {
@@ -808,6 +891,41 @@ impl Gen<'_> {
             );
         }
         let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "    /// Provider side of `{}` with [`Caller`]({RT}::Caller) badge and [`ReplyOrPark`]({RT}::ReplyOrPark) support. [`dispatch_with_caller`] calls it.",
+            p.name
+        );
+        let _ = writeln!(o, "    #[allow(deprecated)]");
+        let _ = writeln!(o, "    pub trait CallerServer<C: {RT}::Capability> {{");
+        let mut first = true;
+        for m in p.methods() {
+            if !first {
+                let _ = writeln!(o);
+            }
+            first = false;
+            let rep = format!("{}Reply", camel(&m.name.name));
+            let rn = self.needs_fields(&m.results);
+            let inner = match &m.error {
+                Some(e) => format!("::core::result::Result<{rep}{}, {}>", rn.args("'a"), e.name),
+                None => format!("{rep}{}", rn.args("'a")),
+            };
+            let ret = format!("{RT}::ReplyOrPark<{inner}>");
+            docs(&mut o, "        ", &m.docs);
+            let params = self.params(&m.params, "'a");
+            let (decl, this) = if params.contains("'a") || inner.contains("'a") {
+                ("<'a>", "&'a mut self")
+            } else {
+                ("", "&mut self")
+            };
+            let _ = writeln!(
+                o,
+                "        fn {}{decl}({this}, caller: {RT}::Caller{params}) -> {ret};",
+                m.name.name
+            );
+        }
+        let _ = writeln!(o, "    }}");
         self.out.push_str(&o);
     }
 
@@ -827,6 +945,7 @@ impl Gen<'_> {
             o,
             "    /// Cannot fail: a header-only reply fits any `reply` of at least `HEADER_LEN` bytes (a shorter one gets length 0)."
         );
+        let _ = writeln!(o, "    #[allow(deprecated)]");
         let _ = writeln!(
             o,
             "    pub fn dispatch<C: {RT}::Capability, S: Server<C> + ?Sized>("
@@ -837,6 +956,29 @@ impl Gen<'_> {
         let _ = writeln!(o, "        reply: &mut [u8],");
         let _ = writeln!(o, "        reply_caps: &mut {RT}::CapList<C>,");
         let _ = writeln!(o, "    ) -> usize {{");
+        let _ = writeln!(
+            o,
+            "        dispatch_scoped(server, {RT}::Caller::new(u64::MAX), request, caps, reply, reply_caps)"
+        );
+        let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "    /// Like [`dispatch`], but enforces declared `requires` scopes against `caller` (returning `permission_denied` on mismatch before decoding)."
+        );
+        let _ = writeln!(o, "    #[allow(deprecated)]");
+        let _ = writeln!(
+            o,
+            "    pub fn dispatch_scoped<C: {RT}::Capability, S: Server<C> + ?Sized>("
+        );
+        let _ = writeln!(o, "        server: &mut S,");
+        let _ = writeln!(o, "        caller: {RT}::Caller,");
+        let _ = writeln!(o, "        request: &[u8],");
+        let _ = writeln!(o, "        caps: {RT}::CapList<C>,");
+        let _ = writeln!(o, "        reply: &mut [u8],");
+        let _ = writeln!(o, "        reply_caps: &mut {RT}::CapList<C>,");
+        let _ = writeln!(o, "    ) -> usize {{");
+        let _ = writeln!(o, "        let _ = caller;");
         let _ = writeln!(
             o,
             "        let ordinal = match {RT}::request_ordinal(request) {{"
@@ -863,40 +1005,48 @@ impl Gen<'_> {
                 .map(|f| format!("req.{}", f.name.name))
                 .collect();
             let call = format!("server.{}({})", m.name.name, args.join(", "));
+            let _ = writeln!(o, "            {ord} => {{");
+            if let Some(cond) = scope_check_expr(m) {
+                let _ = writeln!(o, "                if !({cond}) {{");
+                let _ = writeln!(
+                    o,
+                    "                    return {RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::Status::PermissionDenied);"
+                );
+                let _ = writeln!(o, "                }}");
+            }
             let _ = writeln!(
                 o,
-                "            {ord} => match {req}::decode_message(request, caps) {{"
+                "                match {req}::decode_message(request, caps) {{"
             );
-            // A method without parameters decodes its (empty) request only to
-            // validate it; the binding would be unused.
             let bind = if m.params.is_empty() { "_req" } else { "req" };
             let _ = writeln!(
                 o,
-                "                ::core::result::Result::Ok({bind}) => {{"
+                "                    ::core::result::Result::Ok({bind}) => {{"
             );
             if m.error.is_some() {
-                let _ = writeln!(o, "                    match {call} {{");
+                let _ = writeln!(o, "                        match {call} {{");
                 let _ = writeln!(
                     o,
-                    "                        ::core::result::Result::Ok(rep) => rep.encode_message(reply, reply_caps),"
+                    "                            ::core::result::Result::Ok(rep) => rep.encode_message(reply, reply_caps),"
                 );
                 let _ = writeln!(
                     o,
-                    "                        ::core::result::Result::Err(err) => {RT}::encode_error_reply(reply, reply_caps, {ord}, VERSION, &err),"
+                    "                            ::core::result::Result::Err(err) => {RT}::encode_error_reply(reply, reply_caps, {ord}, VERSION, &err),"
                 );
-                let _ = writeln!(o, "                    }}");
+                let _ = writeln!(o, "                        }}");
             } else {
                 let _ = writeln!(
                     o,
-                    "                    {call}.encode_message(reply, reply_caps)"
+                    "                        {call}.encode_message(reply, reply_caps)"
                 );
             }
-            let _ = writeln!(o, "                }}");
+            let _ = writeln!(o, "                    }}");
             let _ = writeln!(
                 o,
-                "                ::core::result::Result::Err(e) => return {RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::refusal(e)),"
+                "                    ::core::result::Result::Err(e) => return {RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::refusal(e)),"
             );
-            let _ = writeln!(o, "            }},");
+            let _ = writeln!(o, "                }}");
+            let _ = writeln!(o, "            }}");
         }
         let _ = writeln!(
             o,
@@ -911,6 +1061,134 @@ impl Gen<'_> {
         );
         let _ = writeln!(o, "        }}");
         let _ = writeln!(o, "    }}");
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "    /// Dispatches a request to a [`CallerServer`], checking declared `requires` scopes against `caller` and supporting [`ReplyOrPark`]({RT}::ReplyOrPark)."
+        );
+        let _ = writeln!(o, "    #[allow(deprecated)]");
+        let _ = writeln!(
+            o,
+            "    pub fn dispatch_with_caller<C: {RT}::Capability, S: CallerServer<C> + ?Sized>("
+        );
+        let _ = writeln!(o, "        server: &mut S,");
+        let _ = writeln!(o, "        caller: {RT}::Caller,");
+        let _ = writeln!(o, "        request: &[u8],");
+        let _ = writeln!(o, "        caps: {RT}::CapList<C>,");
+        let _ = writeln!(o, "        reply: &mut [u8],");
+        let _ = writeln!(o, "        reply_caps: &mut {RT}::CapList<C>,");
+        let _ = writeln!(o, "    ) -> {RT}::DispatchResult {{");
+        let _ = writeln!(
+            o,
+            "        let ordinal = match {RT}::request_ordinal(request) {{"
+        );
+        let _ = writeln!(
+            o,
+            "            ::core::result::Result::Ok(ordinal) => ordinal,"
+        );
+        let _ = writeln!(
+            o,
+            "            ::core::result::Result::Err(raw) => return {RT}::DispatchResult::Replied({RT}::status_reply(reply, reply_caps, raw, VERSION, {RT}::Status::MalformedRequest)),"
+        );
+        let _ = writeln!(o, "        }};");
+        let _ = writeln!(
+            o,
+            "        let encoded: ::core::result::Result<usize, {RT}::EncodeError> = match ordinal {{"
+        );
+        for m in p.methods() {
+            let ord = m.ordinal.value;
+            let req = format!("{}Request", camel(&m.name.name));
+            let mut args = vec!["caller".to_string()];
+            args.extend(m.params.iter().map(|f| format!("req.{}", f.name.name)));
+            let call = format!("server.{}({})", m.name.name, args.join(", "));
+            let _ = writeln!(o, "            {ord} => {{");
+            if let Some(cond) = scope_check_expr(m) {
+                let _ = writeln!(o, "                if !({cond}) {{");
+                let _ = writeln!(
+                    o,
+                    "                    return {RT}::DispatchResult::Replied({RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::Status::PermissionDenied));"
+                );
+                let _ = writeln!(o, "                }}");
+            }
+            let _ = writeln!(
+                o,
+                "                match {req}::decode_message(request, caps) {{"
+            );
+            let bind = if m.params.is_empty() { "_req" } else { "req" };
+            let _ = writeln!(
+                o,
+                "                    ::core::result::Result::Ok({bind}) => match {call} {{"
+            );
+            let _ = writeln!(
+                o,
+                "                        {RT}::ReplyOrPark::Park => return {RT}::DispatchResult::Parked,"
+            );
+            if m.error.is_some() {
+                let _ = writeln!(
+                    o,
+                    "                        {RT}::ReplyOrPark::Reply(::core::result::Result::Ok(rep)) => rep.encode_message(reply, reply_caps),"
+                );
+                let _ = writeln!(
+                    o,
+                    "                        {RT}::ReplyOrPark::Reply(::core::result::Result::Err(err)) => {RT}::encode_error_reply(reply, reply_caps, {ord}, VERSION, &err),"
+                );
+            } else {
+                let _ = writeln!(
+                    o,
+                    "                        {RT}::ReplyOrPark::Reply(rep) => rep.encode_message(reply, reply_caps),"
+                );
+            }
+            let _ = writeln!(o, "                    }},");
+            let _ = writeln!(
+                o,
+                "                    ::core::result::Result::Err(e) => return {RT}::DispatchResult::Replied({RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::refusal(e))),"
+            );
+            let _ = writeln!(o, "                }}");
+            let _ = writeln!(o, "            }}");
+        }
+        let _ = writeln!(
+            o,
+            "            _ => return {RT}::DispatchResult::Replied({RT}::status_reply(reply, reply_caps, ordinal, VERSION, {RT}::Status::UnknownMethod)),"
+        );
+        let _ = writeln!(o, "        }};");
+        let _ = writeln!(o, "        {RT}::DispatchResult::Replied(match encoded {{");
+        let _ = writeln!(o, "            ::core::result::Result::Ok(n) => n,");
+        let _ = writeln!(
+            o,
+            "            ::core::result::Result::Err(_) => {RT}::status_reply(reply, reply_caps, ordinal, VERSION, {RT}::Status::ReplyTooLarge),"
+        );
+        let _ = writeln!(o, "        }})");
+        let _ = writeln!(o, "    }}");
         self.out.push_str(&o);
     }
+}
+
+fn write_deprecated(out: &mut String, indent: &str, dep: Option<&Deprecation>) {
+    let Some(dep) = dep else { return };
+    match &dep.reason {
+        Some(reason) => {
+            let escaped = reason.replace('\\', "\\\\").replace('"', "\\\"");
+            let _ = writeln!(out, "{indent}#[deprecated = \"{escaped}\"]");
+        }
+        None => {
+            let _ = writeln!(out, "{indent}#[deprecated]");
+        }
+    }
+}
+
+fn scope_check_expr(m: &Method) -> Option<String> {
+    let req: &ScopeExpr = m.requires.as_ref()?;
+    let terms: Vec<String> = req
+        .any_of
+        .iter()
+        .map(|conj| {
+            let mask = conj
+                .iter()
+                .map(|id| format!("scope::{}", id.name.to_ascii_uppercase()))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            format!("caller.has({mask})")
+        })
+        .collect();
+    Some(terms.join(" || "))
 }

@@ -766,7 +766,7 @@ impl v2::counter::Server<Cap> for NewServer {
         repeat: u32,
         window: Option<v2::counter::Window>,
         strict: bool,
-    ) -> Result<v2::counter::AddReply<'a, Cap>, v2::counter::Fault> {
+    ) -> Result<v2::counter::AddReply<'a>, v2::counter::Fault> {
         self.adds.push(SeenAdd {
             by: step.by,
             label: step.label.to_string(),

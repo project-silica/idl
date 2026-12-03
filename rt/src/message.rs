@@ -21,6 +21,8 @@ pub enum Status {
     /// The request carries a field the provider's version does not know
     /// (`spec/IDL.md` section 4): it is not honoured; empty payload.
     UnknownField = 5,
+    /// The caller's badge lacks the scope required by the method; empty payload.
+    PermissionDenied = 6,
 }
 
 impl Status {
@@ -32,6 +34,7 @@ impl Status {
             3 => Some(Status::MalformedRequest),
             4 => Some(Status::ReplyTooLarge),
             5 => Some(Status::UnknownField),
+            6 => Some(Status::PermissionDenied),
             _ => None,
         }
     }
@@ -344,6 +347,10 @@ pub fn decode_reply<'a, C, R: Decode<'a, C>, E: Decode<'a, C>>(
         Status::UnknownField => {
             empty()?;
             Err(CallError::Transport(TransportError::UnknownField))
+        }
+        Status::PermissionDenied => {
+            empty()?;
+            Err(CallError::Transport(TransportError::PermissionDenied))
         }
     }
 }
