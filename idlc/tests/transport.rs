@@ -85,8 +85,8 @@ impl echo::Server<Cap> for EchoServer {
 
     fn echo_records<'a>(
         &'a mut self,
-        records: Array<'a, Record<'a, Cap>, Cap>,
-    ) -> Result<echo::EchoRecordsReply<'a, Cap>, EchoError> {
+        records: Array<'a, Record<'a>>,
+    ) -> Result<echo::EchoRecordsReply<'a>, EchoError> {
         Ok(echo::EchoRecordsReply { records })
     }
 
@@ -534,8 +534,13 @@ fn oversized_reply_is_reply_too_large() {
     ];
     assert_eq!(Status::from_raw(4), Some(Status::ReplyTooLarge));
     assert_eq!(Status::from_raw(5), Some(Status::UnknownField));
-    assert_eq!(Status::from_raw(6), None);
+    assert_eq!(Status::from_raw(6), Some(Status::PermissionDenied));
+    assert_eq!(Status::from_raw(7), None);
     assert_eq!(TransportError::ReplyTooLarge.to_string(), "reply_too_large");
+    assert_eq!(
+        TransportError::PermissionDenied.to_string(),
+        "permission_denied"
+    );
 
     // The provider's reply does not fit: `dispatch` answers status 4.
     let mut server = EchoServer {

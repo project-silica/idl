@@ -3,6 +3,7 @@
 
 use core::fmt;
 
+use crate::NoCap;
 use crate::codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 /// An `array<T>` value. Build one with [`Array::new`]; a decoded one is a
@@ -11,32 +12,35 @@ use crate::codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 /// Elements carry no capabilities: the language refuses an `array` whose
 /// element type can carry one, for every backend (`spec/IDL.md` section 2,
 /// `spec/IDL_RATIONALE.md` section 6).
-pub struct Array<'a, T, C> {
-    repr: Repr<'a, T, C>,
+pub struct Array<'a, T> {
+    repr: Repr<'a, T>,
 }
 
-enum Repr<'a, T, C> {
+enum Repr<'a, T> {
     Slice(&'a [T]),
-    Wire { at: Decoder<'a, 'a, C>, len: usize },
+    Wire {
+        at: Decoder<'a, 'a, NoCap>,
+        len: usize,
+    },
 }
 
-impl<T, C> Clone for Array<'_, T, C> {
+impl<T> Clone for Array<'_, T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T, C> Copy for Array<'_, T, C> {}
+impl<T> Copy for Array<'_, T> {}
 
-impl<T, C> Clone for Repr<'_, T, C> {
+impl<T> Clone for Repr<'_, T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T, C> Copy for Repr<'_, T, C> {}
+impl<T> Copy for Repr<'_, T> {}
 
-impl<'a, T, C> Array<'a, T, C> {
+impl<'a, T> Array<'a, T> {
     /// An array of the given elements.
     pub const fn new(items: &'a [T]) -> Self {
         Self {
@@ -57,9 +61,9 @@ impl<'a, T, C> Array<'a, T, C> {
     }
 
     /// The elements, in order.
-    pub fn iter(&self) -> ArrayIter<'a, T, C>
+    pub fn iter(&self) -> ArrayIter<'a, T>
     where
-        T: Decode<'a, C> + Clone,
+        T: Decode<'a, NoCap> + Clone,
     {
         ArrayIter {
             repr: self.repr,
@@ -68,19 +72,19 @@ impl<'a, T, C> Array<'a, T, C> {
     }
 }
 
-impl<T, C> Default for Array<'_, T, C> {
+impl<T> Default for Array<'_, T> {
     fn default() -> Self {
         Self::new(&[])
     }
 }
 
 /// Iterator over an [`Array`]'s elements.
-pub struct ArrayIter<'a, T, C> {
-    repr: Repr<'a, T, C>,
+pub struct ArrayIter<'a, T> {
+    repr: Repr<'a, T>,
     index: usize,
 }
 
-impl<'a, T: Decode<'a, C> + Clone, C> Iterator for ArrayIter<'a, T, C> {
+impl<'a, T: Decode<'a, NoCap> + Clone> Iterator for ArrayIter<'a, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -103,7 +107,7 @@ impl<'a, T: Decode<'a, C> + Clone, C> Iterator for ArrayIter<'a, T, C> {
     }
 }
 
-impl<'a, T: Encode<C> + Decode<'a, C>, C> Encode<C> for Array<'a, T, C> {
+impl<'a, T: Encode<C> + Decode<'a, NoCap>, C> Encode<C> for Array<'a, T> {
     fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
         e.put_len(self.len())?;
         match self.repr {
@@ -124,12 +128,28 @@ impl<'a, T: Encode<C> + Decode<'a, C>, C> Encode<C> for Array<'a, T, C> {
         Ok(())
     }
 
+    fn encoded_len(&self) -> usize {
+        let body = match self.repr {
+            Repr::Slice(s) => s.iter().map(|v| Encode::<C>::encoded_len(v)).sum(),
+            Repr::Wire { mut at, len } => {
+                let mut total = 0usize;
+                for _ in 0..len {
+                    if let Ok(v) = T::decode(&mut at) {
+                        total += Encode::<C>::encoded_len(&v);
+                    }
+                }
+                total
+            }
+        };
+        4 + body
+    }
+
     fn is_default(&self) -> bool {
         self.is_empty()
     }
 }
 
-impl<'a, T: Decode<'a, C>, C> Decode<'a, C> for Array<'a, T, C> {
+impl<'a, T: Decode<'a, NoCap>, C> Decode<'a, C> for Array<'a, T> {
     fn decode(d: &mut Decoder<'a, '_, C>) -> Result<Self, DecodeError> {
         let len = d.take_len()?;
         // Elements carry no capabilities: decode them without any, so one
@@ -153,13 +173,13 @@ impl<'a, T: Decode<'a, C>, C> Decode<'a, C> for Array<'a, T, C> {
     }
 }
 
-impl<'a, T: Decode<'a, C> + Clone + PartialEq, C> PartialEq for Array<'a, T, C> {
+impl<'a, T: Decode<'a, NoCap> + Clone + PartialEq> PartialEq for Array<'a, T> {
     fn eq(&self, other: &Self) -> bool {
         self.len() == other.len() && self.iter().eq(other.iter())
     }
 }
 
-impl<'a, T: Decode<'a, C> + Clone + fmt::Debug, C> fmt::Debug for Array<'a, T, C> {
+impl<'a, T: Decode<'a, NoCap> + Clone + fmt::Debug> fmt::Debug for Array<'a, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }

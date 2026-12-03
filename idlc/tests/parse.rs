@@ -39,6 +39,7 @@ fn sample_echo_parses() {
             Item::Reserved(_) => "reserved",
             Item::Struct(_) => "struct",
             Item::Enum(_) => "enum",
+            Item::Scopes(_) => "scopes",
         })
         .collect();
     assert_eq!(

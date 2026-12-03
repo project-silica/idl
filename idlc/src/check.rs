@@ -186,7 +186,7 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
             Item::Method(m) => cx.spelling(&m.name, "method", false),
             Item::Struct(s) => cx.spelling(&s.name, "struct", true),
             Item::Enum(e) => cx.spelling(&e.name, "enum", true),
-            Item::Reserved(_) => {}
+            Item::Reserved(_) | Item::Scopes(_) => {}
         }
     }
     cx.unique(
@@ -300,6 +300,69 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
             e.variants.iter().map(|v| &v.name),
             &format!("enum `{}`", e.name.name),
         );
+    }
+
+    // Scopes: at most one `scopes` block; snake_case unique names; unique bit positions 0..64.
+    let mut scope_names: HashSet<&str> = HashSet::new();
+    let mut first_scopes: Option<Span> = None;
+    let mut scope_bits: HashMap<u64, (&str, Span)> = HashMap::new();
+    for s in p.scopes() {
+        if let Some(prev) = first_scopes {
+            cx.err(
+                s.span,
+                format!(
+                    "duplicate `scopes` block (first at {}:{})",
+                    prev.line, prev.col
+                ),
+            );
+        } else {
+            first_scopes = Some(s.span);
+        }
+        for entry in &s.entries {
+            cx.spelling(&entry.name, "scope", false);
+            if entry.bit.value >= 64 {
+                cx.err(
+                    entry.bit.span,
+                    format!(
+                        "scope `{}` bit {} must be between 0 and 63",
+                        entry.name.name, entry.bit.value
+                    ),
+                );
+            } else if let Some((other, first)) = scope_bits.get(&entry.bit.value) {
+                let (other, first) = (*other, *first);
+                cx.err(
+                    entry.bit.span,
+                    format!(
+                        "scope `{}` bit {} is already used by `{other}` (at {}:{})",
+                        entry.name.name, entry.bit.value, first.line, first.col
+                    ),
+                );
+            } else {
+                scope_bits.insert(entry.bit.value, (&entry.name.name, entry.bit.span));
+            }
+            scope_names.insert(&entry.name.name);
+        }
+    }
+    cx.unique(
+        p.scope_entries().map(|e| &e.name),
+        &format!("scopes of `{}`", p.name),
+    );
+    for m in p.methods() {
+        if let Some(req) = &m.requires {
+            for conj in &req.any_of {
+                for id in conj {
+                    if !scope_names.contains(id.name.as_str()) {
+                        cx.err(
+                            id.span,
+                            format!(
+                                "scope `{}` required by `{}` is not declared in `scopes`",
+                                id.name, m.name.name
+                            ),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     // Method errors name an enum of the protocol (and may not declare a `= 0`

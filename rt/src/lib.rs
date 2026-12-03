@@ -22,7 +22,9 @@ mod codec;
 mod message;
 
 pub use array::{Array, ArrayIter};
-pub use client::{CallError, ClientCore, Transport, TransportError};
+pub use client::{
+    BorrowedClientCore, CallError, ClientCore, Transport, TransportError, call_with_buf,
+};
 pub use codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, One, missing};
 pub use message::{
     Header, Status, decode_reply, decode_request, encode_error_reply, encode_message, encode_reply,
@@ -30,6 +32,8 @@ pub use message::{
 };
 
 use core::cell::Cell;
+use core::fmt;
+use core::marker::PhantomData;
 
 /// Header length in bytes.
 pub const HEADER_LEN: usize = 16;
@@ -55,6 +59,127 @@ pub trait Capability {
     /// be what the field declares), and accepts anything in a plain `cap`.
     fn object_type(&self) -> Option<&str> {
         None
+    }
+}
+
+/// An uninhabited capability type for values that cannot carry capabilities
+/// (such as [`Array`] elements).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCap {}
+
+impl Capability for NoCap {}
+
+/// Identity and scope badge of an IPC caller, as reported by the kernel
+/// endpoint badge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Caller(pub u64);
+
+impl Caller {
+    /// Wraps a raw kernel endpoint badge.
+    pub const fn new(badge: u64) -> Self {
+        Self(badge)
+    }
+
+    /// The raw 64-bit endpoint badge.
+    pub const fn badge(self) -> u64 {
+        self.0
+    }
+
+    /// Whether every bit in `mask` is set in the caller's badge.
+    pub const fn has(self, mask: u64) -> bool {
+        (self.0 & mask) == mask
+    }
+
+    /// Whether at least one bit in `mask` is set in the caller's badge.
+    pub const fn has_any(self, mask: u64) -> bool {
+        (self.0 & mask) != 0
+    }
+}
+
+/// Server handler outcome: either reply immediately or park the caller to
+/// reply later (for example via a saved reply capability).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyOrPark<R> {
+    Reply(R),
+    Park,
+}
+
+impl<R> From<R> for ReplyOrPark<R> {
+    fn from(reply: R) -> Self {
+        Self::Reply(reply)
+    }
+}
+
+/// Outcome of `dispatch_with_caller`: either a reply of `n` bytes was written
+/// into the reply buffer, or the server parked the call without replying yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchResult {
+    Replied(usize),
+    Parked,
+}
+
+impl DispatchResult {
+    /// The reply length if the call was answered immediately, or `None` if parked.
+    pub const fn replied_len(self) -> Option<usize> {
+        match self {
+            Self::Replied(n) => Some(n),
+            Self::Parked => None,
+        }
+    }
+}
+
+/// A capability handle tagged at compile time with the protocol marker `P`
+/// it speaks. Zero-cost wrapper over `C`.
+pub struct TypedEndpoint<P, C> {
+    cap: C,
+    _proto: PhantomData<fn() -> P>,
+}
+
+impl<P, C> TypedEndpoint<P, C> {
+    /// Wraps a capability handle as a typed endpoint for protocol `P`.
+    pub const fn new(cap: C) -> Self {
+        Self {
+            cap,
+            _proto: PhantomData,
+        }
+    }
+
+    /// Unwraps the inner capability handle.
+    pub fn into_inner(self) -> C {
+        self.cap
+    }
+
+    /// Borrows the inner capability handle.
+    pub const fn as_cap(&self) -> &C {
+        &self.cap
+    }
+}
+
+impl<P, C: Clone> Clone for TypedEndpoint<P, C> {
+    fn clone(&self) -> Self {
+        Self::new(self.cap.clone())
+    }
+}
+
+impl<P, C: Copy> Copy for TypedEndpoint<P, C> {}
+
+impl<P, C: PartialEq> PartialEq for TypedEndpoint<P, C> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cap == other.cap
+    }
+}
+
+impl<P, C: Eq> Eq for TypedEndpoint<P, C> {}
+
+impl<P, C: fmt::Debug> fmt::Debug for TypedEndpoint<P, C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("TypedEndpoint").field(&self.cap).finish()
+    }
+}
+
+impl<P, C: Capability> Capability for TypedEndpoint<P, C> {
+    fn object_type(&self) -> Option<&str> {
+        self.cap.object_type()
     }
 }
 

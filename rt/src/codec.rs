@@ -408,9 +408,9 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
 
     /// This decoder without capabilities: a capability index read through
     /// it is [`DecodeError::BadCapIndex`]. Array elements are decoded through
-    /// one, because they carry no capabilities
+    /// one using [`crate::NoCap`], because they carry no capabilities
     /// (`spec/IDL_RATIONALE.md` section 6).
-    pub(crate) fn bytes_only(&self) -> Decoder<'a, 'a, C> {
+    pub(crate) fn bytes_only(&self) -> Decoder<'a, 'a, crate::NoCap> {
         Decoder {
             buf: self.buf,
             pos: self.pos,
@@ -424,7 +424,7 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
 
     /// Moves the read position to that of `other`, a [`Decoder::bytes_only`]
     /// copy that read on.
-    pub(crate) fn skip_to(&mut self, other: &Decoder<'a, '_, C>) {
+    pub(crate) fn skip_to<C2>(&mut self, other: &Decoder<'a, '_, C2>) {
         self.pos = other.pos;
     }
 
@@ -444,6 +444,9 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
 /// order.
 pub trait Encode<C> {
     fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError>;
+
+    /// Exact encoded byte length of `self` in the wire format.
+    fn encoded_len(&self) -> usize;
 
     /// Whether this is the value an absent field takes ([`Decode::missing`]):
     /// a field list leaves such fields out at its end. `false` for a type
@@ -484,6 +487,9 @@ macro_rules! int {
             fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
                 e.put(&self.to_le_bytes())
             }
+            fn encoded_len(&self) -> usize {
+                core::mem::size_of::<$t>()
+            }
             fn is_default(&self) -> bool {
                 *self == 0
             }
@@ -504,6 +510,9 @@ int!(u8, u16, u32, u64, i8, i16, i32, i64);
 impl<C> Encode<C> for bool {
     fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
         e.put(&[u8::from(*self)])
+    }
+    fn encoded_len(&self) -> usize {
+        1
     }
     fn is_default(&self) -> bool {
         !*self
@@ -528,6 +537,9 @@ impl<C> Encode<C> for &str {
         e.put_len(self.len())?;
         e.put(self.as_bytes())
     }
+    fn encoded_len(&self) -> usize {
+        4 + self.len()
+    }
     fn is_default(&self) -> bool {
         self.is_empty()
     }
@@ -547,6 +559,9 @@ impl<C> Encode<C> for &[u8] {
     fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
         e.put_len(self.len())?;
         e.put(self)
+    }
+    fn encoded_len(&self) -> usize {
+        4 + self.len()
     }
     fn is_default(&self) -> bool {
         self.is_empty()
@@ -571,6 +586,13 @@ impl<C, T: Encode<C>> Encode<C> for Option<T> {
                 e.put(&[1])?;
                 v.encode(e)
             }
+        }
+    }
+
+    fn encoded_len(&self) -> usize {
+        match self {
+            None => 1,
+            Some(v) => 1 + v.encoded_len(),
         }
     }
 
@@ -599,6 +621,10 @@ impl<C: Capability> Encode<C> for C {
         e.cap(self)
     }
 
+    fn encoded_len(&self) -> usize {
+        1
+    }
+
     fn move_caps(self, caps: &mut CapList<C>) {
         // The encoder counted at most MAX_CAPS; a full list cannot happen,
         // and the caller checks the count.
@@ -619,6 +645,9 @@ impl<C> Encode<C> for Infallible {
     fn encode(&self, _: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
         match *self {}
     }
+    fn encoded_len(&self) -> usize {
+        match *self {}
+    }
 }
 
 impl<'a, C> Decode<'a, C> for Infallible {
@@ -636,6 +665,10 @@ impl<C, T: Encode<C>> Encode<C> for One<T> {
         let at = e.begin_list()?;
         self.0.encode(e)?;
         e.end_list(at)
+    }
+
+    fn encoded_len(&self) -> usize {
+        4 + self.0.encoded_len()
     }
 
     fn move_caps(self, caps: &mut CapList<C>) {

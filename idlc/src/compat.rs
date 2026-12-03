@@ -26,7 +26,7 @@
 
 use std::path::Path;
 
-use super::ast::{Enum, Field, Item, Protocol, Span, Type, TypeKind};
+use super::ast::{Enum, Field, Item, Protocol, ScopeExpr, Scopes, Span, Type, TypeKind};
 use super::{Diagnostic, sorted};
 
 struct Cx<'a> {
@@ -112,11 +112,13 @@ fn compare(old: &Protocol, new: &Protocol, retire: bool) -> Vec<Diagnostic> {
 enum Key<'a> {
     Named(&'a str),
     Reserved(u64),
+    Scopes,
 }
 
 fn key(i: &Item) -> Key<'_> {
     match i {
         Item::Reserved(r) => Key::Reserved(r.ordinal.value),
+        Item::Scopes(_) => Key::Scopes,
         _ => Key::Named(&i.name().expect("named item").name),
     }
 }
@@ -127,12 +129,14 @@ fn kind(i: &Item) -> &'static str {
         Item::Reserved(_) => "reserved ordinal",
         Item::Struct(_) => "struct",
         Item::Enum(_) => "enum",
+        Item::Scopes(_) => "scopes block",
     }
 }
 
 fn item_span(i: &Item) -> Span {
     match i {
         Item::Reserved(r) => r.ordinal.span,
+        Item::Scopes(s) => s.span,
         _ => i.name().expect("named item").span,
     }
 }
@@ -140,6 +144,7 @@ fn item_span(i: &Item) -> Span {
 fn label(i: &Item) -> String {
     match i {
         Item::Reserved(r) => format!("reserved @{}", r.ordinal.value),
+        Item::Scopes(_) => "scopes".into(),
         _ => format!("{} `{}`", kind(i), i.name().expect("named item").name),
     }
 }
@@ -216,6 +221,13 @@ fn items(cx: &mut Cx<'_>) {
                         ),
                     );
                 }
+                if !same_requires(&o.requires, &n.requires) {
+                    let span = n.requires.as_ref().map_or(n.name.span, |r| r.span);
+                    cx.at_new(
+                        span,
+                        format!("required scopes of method `{}` changed", n.name.name),
+                    );
+                }
                 let what = format!("parameters of method `{}`", n.name.name);
                 fields(cx, &o.params, &n.params, &what, n.name.span);
                 let what = format!("results of method `{}`", n.name.name);
@@ -226,6 +238,7 @@ fn items(cx: &mut Cx<'_>) {
                 fields(cx, &o.fields, &n.fields, &what, n.name.span);
             }
             (Item::Enum(o), Item::Enum(n)) => enumeration(cx, o, n),
+            (Item::Scopes(o), Item::Scopes(n)) => scopes(cx, o, n),
             _ => {}
         }
     }
@@ -291,6 +304,37 @@ fn fields(cx: &mut Cx<'_>, old: &[Field], new: &[Field], what: &str, owner: Span
                 ),
             );
         }
+    }
+}
+
+fn scopes(cx: &mut Cx<'_>, o: &Scopes, n: &Scopes) {
+    for os in &o.entries {
+        let Some(ns) = n.entries.iter().find(|s| s.name.name == os.name.name) else {
+            cx.at_old(os.name.span, format!("scope `{}` removed", os.name.name));
+            continue;
+        };
+        if os.bit.value != ns.bit.value {
+            cx.at_new(
+                ns.bit.span,
+                format!(
+                    "bit of scope `{}` changed from {} to {}",
+                    ns.name.name, os.bit.value, ns.bit.value
+                ),
+            );
+        }
+    }
+}
+
+fn same_requires(a: &Option<ScopeExpr>, b: &Option<ScopeExpr>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => {
+            x.any_of.len() == y.any_of.len()
+                && x.any_of.iter().zip(&y.any_of).all(|(xc, yc)| {
+                    xc.len() == yc.len() && xc.iter().zip(yc).all(|(xi, yi)| xi.name == yi.name)
+                })
+        }
+        _ => false,
     }
 }
 
@@ -452,10 +496,20 @@ fn same_ignoring_docs(a: &Protocol, b: &Protocol) -> bool {
                 x.name.name == y.name.name
                     && x.ordinal.value == y.ordinal.value
                     && x.error.as_ref().map(|e| &e.name) == y.error.as_ref().map(|e| &e.name)
+                    && same_requires(&x.requires, &y.requires)
+                    && x.deprecated.as_ref().map(|d| &d.reason)
+                        == y.deprecated.as_ref().map(|d| &d.reason)
                     && same_fields(&x.params, &y.params)
                     && same_fields(&x.results, &y.results)
             }
             (Item::Reserved(x), Item::Reserved(y)) => x.ordinal.value == y.ordinal.value,
+            (Item::Scopes(x), Item::Scopes(y)) => {
+                x.entries.len() == y.entries.len()
+                    && x.entries
+                        .iter()
+                        .zip(&y.entries)
+                        .all(|(a, b)| a.name.name == b.name.name && a.bit.value == b.bit.value)
+            }
             (Item::Struct(x), Item::Struct(y)) => {
                 x.name.name == y.name.name && same_fields(&x.fields, &y.fields)
             }

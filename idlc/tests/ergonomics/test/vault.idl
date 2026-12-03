@@ -1,0 +1,36 @@
+/// Test protocol exercising scopes, requires, deprecated, Caller, ReplyOrPark,
+/// NoCap Array, encoded_len, TypedEndpoint, and BorrowedClient.
+protocol test.Vault version 1 {
+    scopes {
+        /// Read values.
+        read = 0,
+        /// Write values.
+        write = 1,
+        /// Administrative override.
+        admin = 2,
+    }
+
+    struct Entry {
+        key: string,
+        val: u64,
+    }
+
+    enum VaultError : u8 {
+        not_found = 1,
+    }
+
+    /// Read a value; requires read or admin.
+    get @1 (key: string) -> (val: u64) error VaultError requires read | admin;
+
+    /// Write a value; requires read & write, or admin.
+    put @2 (key: string, val: u64) -> () requires read & write | admin;
+
+    /// Legacy read method.
+    legacy_get @3 (key: string) -> (val: u64) requires read deprecated "use get instead";
+
+    /// Batch list with NoCap Array.
+    list @4 (entries: array<Entry>) -> (entries: array<Entry>) requires read;
+
+    /// Long-poll watch that can park the caller.
+    watch @5 (since: u64) -> (seq: u64) requires read;
+}

@@ -79,7 +79,7 @@ const V7: [u8; 16] = [
 
 const V3_TAGS: [&str; 2] = ["x", ""];
 
-fn v3_record() -> Record<'static, Cap> {
+fn v3_record() -> Record<'static> {
     Record {
         kind: Kind::Tagged,
         flag: true,
@@ -158,7 +158,7 @@ fn known_answer_vectors() {
     });
     let got = EchoRecordsRequest::decode_message(&V3, none.clone()).expect("V3 decodes");
     assert_eq!(got, v3);
-    let back: Vec<Record<'_, Cap>> = got.records.iter().collect();
+    let back: Vec<Record<'_>> = got.records.iter().collect();
     assert_eq!(back, vec![v3_record()], "V3 record values");
     assert_eq!(back[0].tags.iter().collect::<Vec<_>>(), V3_TAGS.to_vec());
 

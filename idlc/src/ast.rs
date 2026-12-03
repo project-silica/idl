@@ -98,6 +98,17 @@ impl Protocol {
             _ => None,
         })
     }
+
+    pub fn scopes(&self) -> impl Iterator<Item = &Scopes> {
+        self.items.iter().filter_map(|i| match i {
+            Item::Scopes(s) => Some(s),
+            _ => None,
+        })
+    }
+
+    pub fn scope_entries(&self) -> impl Iterator<Item = &Scope> {
+        self.scopes().flat_map(|s| s.entries.iter())
+    }
 }
 
 /// An item of a protocol, in declaration order.
@@ -107,21 +118,52 @@ pub enum Item {
     Reserved(Reserved),
     Struct(Struct),
     Enum(Enum),
+    Scopes(Scopes),
 }
 
 impl Item {
-    /// The declared name; `reserved` items have none.
+    /// The declared name; `reserved` and `scopes` items have none.
     pub fn name(&self) -> Option<&Ident> {
         match self {
             Item::Method(m) => Some(&m.name),
-            Item::Reserved(_) => None,
+            Item::Reserved(_) | Item::Scopes(_) => None,
             Item::Struct(s) => Some(&s.name),
             Item::Enum(e) => Some(&e.name),
         }
     }
 }
 
-/// `name @ordinal (params) -> (results) error E;`
+/// `scopes { name = bit, ... }`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scopes {
+    pub docs: Vec<String>,
+    pub span: Span,
+    pub entries: Vec<Scope>,
+}
+
+/// `name = bit` inside a `scopes` block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scope {
+    pub docs: Vec<String>,
+    pub name: Ident,
+    pub bit: Int,
+}
+
+/// Disjunction (`|`) of conjunctions (`&`) of scope names in `requires`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeExpr {
+    pub span: Span,
+    pub any_of: Vec<Vec<Ident>>,
+}
+
+/// `deprecated` or `deprecated "reason"` on a method.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deprecation {
+    pub span: Span,
+    pub reason: Option<String>,
+}
+
+/// `name @ordinal (params) -> (results) error E requires S deprecated "msg";`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Method {
     pub docs: Vec<String>,
@@ -130,6 +172,8 @@ pub struct Method {
     pub params: Vec<Field>,
     pub results: Vec<Field>,
     pub error: Option<Ident>,
+    pub requires: Option<ScopeExpr>,
+    pub deprecated: Option<Deprecation>,
 }
 
 /// `reserved @ordinal;`
