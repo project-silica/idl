@@ -6,7 +6,7 @@
 /// The driver runs in an isolated address space (`ASPACE_ISOLATED`) and speaks
 /// TPM 2.0 CRB or TIS MMIO to the hardware. Callers only exercise operations
 /// permitted by their capability's scopes (`read`, `extend`, `seal`, `random`).
-protocol silica.tpm.Device version 1 {
+protocol silica.tpm.Device version 2 {
     scopes {
         /// Read device info, PCR values, and attestation quotes.
         read = 0,
@@ -53,14 +53,27 @@ protocol silica.tpm.Device version 1 {
     pcr_extend @4 (pcr: u32, digest: bytes) -> () error Error requires extend;
 
     /// Seal `secret` (1..=128 bytes) to the current values of the PCRs selected
-    /// by `pcr_mask`, returning an authenticated opaque `blob`.
+    /// by `pcr_mask` (bit n: PCR n; at least one). The `blob` is an object of
+    /// this TPM (`TPM2_Create` under its storage key, policy `TPM2_PolicyPCR`):
+    /// only this TPM opens it, and only while those PCRs have those values.
+    /// It holds nothing secret in the clear and may be kept anywhere.
     seal @5 (pcr_mask: u32, secret: bytes) -> (blob: bytes) error Error requires seal;
 
     /// Unseal a `blob` previously produced by `seal`, returning the original
-    /// secret only if the current PCR values match the sealed policy.
+    /// secret only if the current PCR values match the sealed policy:
+    /// `policy_mismatch` when they do not, when the blob was changed, or
+    /// when it is another TPM's. The decision is the TPM's.
     unseal @6 (blob: bytes) -> (secret: bytes) error Error requires seal;
 
-    /// Produce a signed attestation quote over the PCRs in `pcr_mask` bound to
-    /// caller-supplied `nonce` (1..=64 bytes).
+    /// A quote (`TPM2_Quote`): `attest` is the TPM's statement
+    /// (`TPMS_ATTEST`) of the PCRs in `pcr_mask` and of the caller's `nonce`
+    /// (1..=64 bytes); `sig` is its ECDSA P-256/SHA-256 signature, `r` then
+    /// `s`, 32 bytes each, by the key `attestation_key` returns.
     quote @7 (pcr_mask: u32, nonce: bytes) -> (attest: bytes, sig: bytes) error Error requires read;
+
+    /// The public key quotes are signed with: a point on NIST P-256, `x`
+    /// then `y`, 32 bytes each. The key is derived from the TPM's
+    /// endorsement seed and signs only what the TPM itself states, so a
+    /// verifier that knows it knows a quote came from this TPM (version 2).
+    attestation_key @8 () -> (point: bytes) error Error requires read;
 }
