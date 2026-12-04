@@ -10,7 +10,8 @@
 /// What a caller may do is what its capability's scopes say
 /// (`silica_protocols::scope`, given by its declaration): `list`, `open`
 /// and `watch` the devices of a class it was given (`block`, `network`,
-/// `display`, `port`, `input`, `entropy`); `list` and `watch` of every
+/// `display`, `port`, `input`, `entropy`, `tpm`; whoever may open the TPM
+/// may use all of `silica.tpm.Device`); `list` and `watch` of every
 /// class but the watchdog, and no `open`, with `list` (version 3; before,
 /// seeing a class took `open` of it); `open_for`, with `delegate` and the
 /// class (version 3); `restart` and `describe` any device with `control`
