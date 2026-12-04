@@ -1,61 +1,87 @@
-// Capability-native file protocol (M5-02): inline small I/O and zero-copy
-// lent-Frame bulk I/O, scoped strictly by capability rights.
+// A file of a volume (M5-02): bytes in the message for small reads and
+// writes, the caller's own memory lent for large ones.
 
-/// A capability to a single regular file.
-protocol silica.fs.File version 1 {
+/// A file.
+///
+/// The capability says which file and which rights; the service keeps
+/// nothing for it (see `silica.fs.Directory`). There is no position: every
+/// read and write says where. What is written is durable when a `sync`
+/// after it returns, and not before.
+///
+/// A file that was removed is gone for every capability to it: `gone`.
+///
+/// A call that ends `peer_gone` or `cancelled` may or may not have taken
+/// effect; every method here is safe to repeat.
+protocol silica.fs.File version 2 {
     scopes {
-        /// Read file metadata and contents.
+        /// Read the file and its metadata.
         read = 0,
-        /// Write, truncate, and sync file contents.
+        /// Write, truncate and sync.
         write = 1,
     }
 
-    /// Why a file operation was refused or failed.
+    /// Why a call was refused or failed.
     enum Error : u32 {
-        /// Invalid offset, length, or frame bounds.
+        /// An offset or length a file cannot have, or outside the frame.
         invalid = 1,
-        /// Volume has no free blocks remaining.
+        /// The volume has no room.
         no_space = 2,
-        /// Underlying block device returned an I/O error.
+        /// The device failed.
         io = 3,
-        /// On-disk BLAKE2s-256 checksum mismatch (corruption detected).
+        /// A block of the file is not what was written: the device lost
+        /// it, or someone changed it. Nothing of it is returned.
         corrupt = 4,
-        /// Capability or volume is read-only.
+        /// The volume takes no changes.
         read_only = 5,
+        /// The file was removed (version 2).
+        gone = 6,
+        /// No volume is mounted (version 2).
+        no_volume = 7,
+        /// The service cannot make another capability now (version 2).
+        no_room = 8,
     }
 
-    /// Metadata of a regular file.
+    /// What the file is.
     struct Stat {
-        /// Stable inode identifier within the volume.
+        /// The file's number in the volume: never another object's.
         id: u64,
-        /// Logical byte length.
+        /// Its bytes.
         size: u64,
-        /// Commit generation that last modified this file.
+        /// The commit that last changed it.
         generation: u64,
-        /// Timestamp of last modification (ns).
+        /// When it was last changed (nanoseconds, the changer's clock).
         modified_ns: u64,
     }
 
-    /// Return file metadata.
+    /// The file's metadata.
     stat @1 () -> (stat: Stat) error Error requires read;
 
-    /// Read up to `len` bytes (capped at 3584 B) starting at `offset`.
+    /// Up to `len` bytes from `offset`, at most 3584 in a call; fewer at
+    /// the end of the file, none past it.
     read @2 (offset: u64, len: u32) -> (data: bytes) error Error requires read;
 
-    /// Write `data` (up to 3584 B) starting at `offset`, extending the file as needed.
+    /// Write `data` (at most 3584 bytes) at `offset`; the file grows to
+    /// hold it, and a gap this leaves reads as zeros.
     write @3 (offset: u64, data: bytes) -> (written: u32) error Error requires write;
 
-    /// Zero-copy bulk read of up to `len` bytes starting at `offset` directly
-    /// into caller-lent `frame` at `frame_offset`.
+    /// Read up to `len` bytes from `offset` into the caller's `frame` at
+    /// `frame_offset`. The frame is the caller's: the service has it for
+    /// the call and no longer.
     read_frame @4 (offset: u64, frame: cap<Frame>, frame_offset: u32, len: u32) -> (read: u32) error Error requires read;
 
-    /// Zero-copy bulk write of `len` bytes from caller-lent `frame` at
-    /// `frame_offset` into the file starting at `offset`.
+    /// Write `len` bytes of the caller's `frame` from `frame_offset` at
+    /// `offset`.
     write_frame @5 (offset: u64, frame: cap<Frame>, frame_offset: u32, len: u32) -> (written: u32) error Error requires write;
 
-    /// Resize the file to `size` bytes (zero-extending or freeing tail blocks).
+    /// Make the file `size` bytes: what lies past it goes, what is added
+    /// reads as zeros.
     truncate @6 (size: u64) -> () error Error requires write;
 
-    /// Commit pending mutations durably via CoW superblock flush.
+    /// Make everything done to the volume so far durable. When it returns,
+    /// no loss of power undoes it.
     sync @7 () -> () error Error requires write;
+
+    /// This file again, with the caller's rights that are also in `rights`
+    /// (version 2).
+    restrict @8 (rights: u32) -> (file: cap<Endpoint>) error Error;
 }

@@ -1,117 +1,180 @@
-// Capability-native directory protocol (M5-02): replaces global `/` paths,
-// `uid`/`gid`/`chmod`, and ambient `open(path)` with per-program directory
-// capabilities narrowed by scope and revocable in O(1) via `CapRevoke`.
+// The filesystem as capabilities (M5-02). There is no root every program
+// sees, no path that names a file from anywhere, no owner or mode bits: a
+// program reaches the directories it was given capabilities to, and what
+// lies under them, with the rights each capability carries.
 
-/// A capability to a single directory subtree.
+/// A directory: one node of a volume, and through it everything beneath.
 ///
-/// Every operation names a single direct child (no `/`, no `.`, no `..`, no
-/// control characters): traversal outside the granted subtree is structurally
-/// impossible. Capabilities returned by `open_dir` and `open_file` are
-/// attenuated to the intersection of the caller's scopes and `rights`.
-protocol silica.fs.Directory version 1 {
+/// Every name here is one component (no `/`, not `.` or `..`, no control
+/// characters, at most 255 bytes), so no call reaches outside the
+/// directory it is made on. `open_dir` and `open_file` give capabilities
+/// to children, with the caller's rights or fewer; `restrict` gives one to
+/// the same directory with fewer. A capability says which object and which
+/// rights and nothing else: the service keeps nothing for it, so a
+/// capability costs its holder a slot and the service nothing, there is no
+/// limit to how many exist, and each outlives the service's restarts.
+/// Whoever handed a capability on takes it back by revoking it (the
+/// kernel's `CapRevoke`): the next call through it fails `revoked`.
+///
+/// An object that was removed is gone for every capability to it:
+/// `not_found`. Numbers of objects are never used again.
+///
+/// A call that ends `peer_gone` (the service was restarted) or `cancelled`
+/// may or may not have taken effect, and what was not synced before the
+/// service ended is gone: read the state again and repeat. Every method is
+/// safe to repeat except that a repeated `create_file`, `create_dir`,
+/// `unlink` or `rename` whose first try did take effect answers
+/// `already_exists` or `not_found`.
+protocol silica.fs.Directory version 2 {
     scopes {
-        /// Inspect directory metadata, list entries, and open children read-only.
+        /// See the directory, list it, and open what is in it.
         read = 0,
-        /// Modify files opened through this directory and sync commits.
+        /// Change files opened through it; make changes durable (`sync`).
         write = 1,
-        /// Create new files and subdirectories.
+        /// Make files and directories in it.
         create = 2,
-        /// Unlink or rename entries.
+        /// Remove or rename entries.
         delete = 3,
-        /// Administrative operations (snapshots, volume maintenance).
+        /// Maintain the volume.
         admin = 4,
     }
 
-    /// Kind of directory entry.
+    /// What an entry is.
     enum EntryKind : u32 {
-        /// Regular byte-stream file (`silica.fs.File`).
+        /// A file (`silica.fs.File`).
         file = 1,
-        /// Subdirectory (`silica.fs.Directory`).
+        /// A directory (`silica.fs.Directory`).
         directory = 2,
     }
 
-    /// Why a filesystem operation was refused or failed.
+    /// Why a call was refused or failed.
     enum Error : u32 {
-        /// No entry with that name exists in this directory.
+        /// Nothing has that name, or this directory was removed.
         not_found = 1,
-        /// An entry with that name already exists.
+        /// Something has that name already.
         already_exists = 2,
-        /// Entry is not a directory.
+        /// The entry is not a directory.
         not_a_directory = 3,
-        /// Entry is not a regular file.
+        /// The entry is not a file.
         not_a_file = 4,
-        /// Directory is not empty and cannot be unlinked.
+        /// The directory has entries: it cannot be removed or replaced.
         not_empty = 5,
-        /// Name is empty, `.`, `..`, too long, or contains `/` or control bytes.
+        /// The name is empty, `.` or `..`, too long, or has `/` or a
+        /// control character in it; or a directory was to move into itself.
         invalid_name = 6,
-        /// Volume has no free blocks remaining.
+        /// The volume has no room.
         no_space = 7,
-        /// Underlying block device returned an I/O error.
+        /// The device failed.
         io = 8,
-        /// On-disk checksum verification failed (bit-rot or media corruption).
+        /// A block of the volume is not what was written: the device lost
+        /// it, or someone changed it. Nothing of it is returned.
         corrupt = 9,
-        /// Volume or capability is read-only.
+        /// The volume takes no changes.
         read_only = 10,
-        /// Service has no free capability slots for another handle.
+        /// The service cannot make another capability now.
         no_room = 11,
+        /// No volume is mounted (version 2).
+        no_volume = 12,
+        /// A capability passed in is not one of this service's directories,
+        /// or lacks the right the call needs of it (version 2).
+        invalid = 13,
     }
 
-    /// Metadata of a file or directory.
+    /// What an object is.
     struct Stat {
-        /// Stable inode identifier within the volume.
+        /// The object's number in the volume: never another object's.
         id: u64,
         /// File or directory.
         kind: EntryKind,
-        /// Logical byte length (for files) or entry count (for directories).
+        /// A file's bytes; a directory's entries.
         size: u64,
-        /// Commit generation that last modified this object.
+        /// The commit that last changed it.
         generation: u64,
-        /// Monotonic/wall timestamp of last modification (ns).
+        /// When it was last changed (nanoseconds, the changer's clock).
         modified_ns: u64,
     }
 
-    /// One child entry returned by `list`.
+    /// One entry of a directory.
     struct DirEntry {
-        /// Direct child name (UTF-8, single component).
+        /// Its name.
         name: string,
-        /// Stable inode identifier.
+        /// The object's number.
         id: u64,
         /// File or directory.
         kind: EntryKind,
-        /// Logical byte length (files) or child count (directories).
+        /// A file's bytes; a directory's entries.
         size: u64,
     }
 
-    /// Return metadata for this directory.
+    /// This directory.
     stat @1 () -> (stat: Stat) error Error requires read;
 
-    /// List entries starting at index `from`, as many as fit a message;
-    /// `next` is the cursor for the next page (0 when complete).
-    list @2 (from: u32) -> (entries: array<DirEntry>, next: u32) error Error requires read;
+    // list(from: u32) counted entries, so each page cost a walk from the
+    // start. `entries` (version 2) takes a place to go on from.
+    reserved @2;
 
-    /// Open an existing file in this directory, returning a `silica.fs.File`
-    /// capability attenuated to `caller_scopes & rights`.
+    /// The file `name`, as a `silica.fs.File` with the caller's rights that
+    /// are also in `rights` (bits as `silica.fs.File`'s scopes).
     open_file @3 (name: string, rights: u32) -> (file: cap<Endpoint>) error Error requires read;
 
-    /// Open an existing subdirectory, returning a `silica.fs.Directory`
-    /// capability attenuated to `caller_scopes & rights`.
+    /// The directory `name`, with the caller's rights that are also in
+    /// `rights`.
     open_dir @4 (name: string, rights: u32) -> (dir: cap<Endpoint>) error Error requires read;
 
-    /// Create a new empty regular file and return a `silica.fs.File` capability.
+    /// Make the empty file `name`; the capability has the caller's `read`
+    /// and `write`.
     create_file @5 (name: string) -> (file: cap<Endpoint>) error Error requires create;
 
-    /// Create a new empty subdirectory and return a `silica.fs.Directory` capability.
+    /// Make the empty directory `name`; the capability has the caller's
+    /// rights.
     create_dir @6 (name: string) -> (dir: cap<Endpoint>) error Error requires create;
 
-    /// Remove a file or empty subdirectory from this directory.
+    /// Remove the file or empty directory `name`.
     unlink @7 (name: string) -> () error Error requires delete;
 
-    /// Atomically rename an entry within this directory.
+    /// Give the entry `old_name` the name `new_name`, replacing a file (or
+    /// an empty directory, when `old_name` is a directory) of that name.
+    /// After a crash it has one name or the other, never both or neither.
     rename @8 (old_name: string, new_name: string) -> () error Error requires write & delete;
 
-    /// Commit pending mutations to durable storage (CoW superblock barrier).
+    /// Make everything done to the volume so far durable. When it returns,
+    /// no loss of power undoes it.
     sync @9 () -> () error Error requires write;
 
-    /// Report volume block usage and current commit generation.
+    /// How full the volume is, in blocks of 4096 bytes, and its last
+    /// durable commit.
     stats @10 () -> (total_blocks: u64, free_blocks: u64, generation: u64) error Error requires read;
+
+    /// Entries from `cursor` on (0: the first), as many as fit a message,
+    /// and the cursor for the rest (0: that was all). The order is the
+    /// volume's own. Entries made or removed between calls are seen or
+    /// not; none is seen twice (version 2).
+    entries @11 (cursor: u64) -> (entries: array<DirEntry>, next: u64) error Error requires read;
+
+    /// Move the entry `name` into the directory `to` (a capability of this
+    /// service with `create`) as `new_name`, replacing as `rename` does. A
+    /// directory cannot move into itself or anything beneath it:
+    /// `invalid_name` (version 2).
+    rename_to @12 (name: string, to: cap<Endpoint>, new_name: string) -> () error Error requires write & delete;
+
+    /// This directory again, with the caller's rights that are also in
+    /// `rights`: what to hand to a program that should have less
+    /// (version 2).
+    restrict @13 (rights: u32) -> (dir: cap<Endpoint>) error Error;
+
+    /// Signal `changed` whenever an entry of this directory is made,
+    /// removed or renamed, until the notification is gone. The service
+    /// keeps a bounded number of these for all its clients: `no_room` past
+    /// it. After the service restarts, watch again (version 2). The root
+    /// may be watched while there is no volume: it is signalled when one
+    /// is mounted.
+    watch @14 (changed: cap<Notification>) -> () error Error requires read;
+
+    /// Read the whole volume and check it against itself: every block of
+    /// its tree and, with `data`, of its files is what was written (each is
+    /// authenticated by what points at it), every block in use is pointed
+    /// at once and none other is in use, and every directory holds what it
+    /// says. `corrupt` when anything is not so. The service answers nobody
+    /// else meanwhile; that is why it takes `admin` (version 2).
+    check @15 (data: bool) -> (files: u64, directories: u64, data_blocks: u64, tree_blocks: u64) error Error requires admin;
 }
