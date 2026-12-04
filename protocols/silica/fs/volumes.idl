@@ -1,0 +1,105 @@
+// Other systems' volumes (M5-03): FAT, exFAT, ext4 and ISO 9660 on the
+// machine's partitions and disks, each served as `silica.fs.Directory` by
+// a process of its own.
+
+/// The volumes of other systems on the machine's disks: the firmware's
+/// system partition, a memory stick, a Linux partition, an install disc.
+///
+/// `open` returns the root of the volume on one partition (or one whole
+/// disk) as a `silica.fs.Directory`, which is all a client uses from then
+/// on: the same protocol as the machine's own volume, with the same
+/// capabilities for files and directories under it. FAT and exFAT take
+/// changes; ext2/3/4 and ISO 9660 are read (`read_only` otherwise).
+///
+/// What is on such a partition was written by another system, or by
+/// whoever held the stick: it is hostile input. So each volume has a
+/// process of its own that holds one capability, to that partition's
+/// blocks, and nothing else of the machine: a volume made to break its
+/// reader breaks that process, which the kernel reports and this service
+/// ends; no other volume, and nothing else, is reached through it.
+///
+/// `open` does not wait for the volume: the directory it returns answers
+/// once the volume is mounted, and answers every call with why when it
+/// could not be (`no_volume`: nothing there this system reads; `corrupt`:
+/// damaged; `invalid`: of a kind not read, such as an ext4 volume whose
+/// journal must be replayed first; `io`: the device failed). `close` ends
+/// the volume's process: what it was asked to `sync` is on the device, and
+/// every capability to the volume, its files and its directories is gone
+/// in that one step, whoever holds them (the kernel's revocation: there is
+/// no list of holders to walk).
+///
+/// A capability to this service reaches every partition's volume, as far
+/// as its scopes say; a program that needs one directory is given that
+/// directory's capability instead.
+protocol silica.fs.Volumes version 1 {
+    scopes {
+        /// `list`.
+        list = 0,
+        /// `open`, for directories that read.
+        read = 1,
+        /// `open` with any rights.
+        write = 2,
+        /// `close`.
+        close = 3,
+    }
+
+    /// Why a call was refused.
+    enum Error : u32 {
+        /// No partition or disk has that identity.
+        no_such_device = 1,
+        /// Its disk has no driver now (it may be on its way).
+        gone = 2,
+        /// The service has no memory for another volume's process: one
+        /// must be closed first.
+        no_room = 3,
+        /// `close` of a volume that is not open.
+        not_open = 4,
+    }
+
+    /// What a volume's process has said of it.
+    enum State : u32 {
+        /// Nothing yet: it is reading the device.
+        mounting = 1,
+        /// It is served.
+        mounted = 2,
+        /// It could not be mounted; its directory says why.
+        failed = 3,
+    }
+
+    /// A volume's format.
+    enum Format : u32 {
+        /// Not known (yet), or none this system reads.
+        none = 1,
+        /// FAT12, FAT16 or FAT32.
+        fat = 2,
+        exfat = 3,
+        /// ext2, ext3 or ext4.
+        ext = 4,
+        /// ISO 9660, with or without Rock Ridge or Joliet names.
+        iso9660 = 5,
+    }
+
+    /// An open volume.
+    struct Volume {
+        /// The partition's identity (`silica.block.Partitions`), or the
+        /// disk's (`silica.device.Manager`) when `whole`.
+        device: u32,
+        whole: bool,
+        state: State,
+        format: Format,
+    }
+
+    /// The volumes that are open.
+    list @1 () -> (volumes: array<Volume>) requires list;
+
+    /// The root directory of the volume on partition `device` (or, with
+    /// `whole`, on disk `device` from its first block: a medium without a
+    /// partition table), with at most `rights` (`silica.fs.Directory`'s
+    /// scopes; those that change anything need this protocol's `write`).
+    /// The volume's process is started if it is not running, or again if
+    /// it failed to mount the volume before.
+    open @2 (device: u32, whole: bool, rights: u32) -> (root: cap<Endpoint>) error Error requires read;
+
+    /// End the volume's process and every capability to the volume.
+    close @3 (device: u32, whole: bool) -> () error Error requires close;
+}

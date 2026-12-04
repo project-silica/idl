@@ -1,0 +1,105 @@
+// The package store (M5-03): immutable bundles of files, kept by what they
+// hold, in place of a file tree every program writes its files into.
+
+/// The machine's bundles: programs and what they come with, each a tree of
+/// files that never changes.
+///
+/// A bundle is named by the BLAKE2s-256 of its manifest, which names each
+/// of its files by the file's own BLAKE2s-256 (the `silica-pkg` crate
+/// documents the manifest; `silica_formats::pkgsig` its signature). So an
+/// identity fixes every byte, nothing replaces a file of a bundle that is
+/// installed, and bundles that share a file share its bytes in the store.
+///
+/// `open` returns a bundle's root as a `silica.fs.Directory` that reads
+/// and does nothing else: there is no call through it, whatever rights its
+/// holder asks for, that changes a byte of the store. Its files are the
+/// filesystem service's own files, opened to read: reading one costs what
+/// reading any file does, and the store is not on the way.
+///
+/// A bundle comes in three steps, by whoever holds `import`: `begin` with
+/// its manifest and signature (the signature must be by one of the keys
+/// the machine was provisioned with; no other bundle is taken), `put` for
+/// each file the store lacks (`need` says which; what was put is hashed
+/// and must be the file the manifest names), `commit`. Until `commit`
+/// returns there is no such bundle; a machine that loses power before has
+/// files nothing refers to, which `collect` removes.
+///
+/// `remove` takes a bundle out: its root and every directory under it name
+/// nothing from then on. `collect` then frees the files no bundle is left
+/// to name (a file still open is its holder's until then).
+protocol silica.pkg.Store version 1 {
+    scopes {
+        /// `list`, `open` and `verify`.
+        read = 0,
+        /// `begin`, `need`, `put` and `commit`.
+        import = 1,
+        /// `remove` and `collect`.
+        remove = 2,
+    }
+
+    /// Why a call was refused.
+    enum Error : u32 {
+        /// No bundle has that identity.
+        not_found = 1,
+        /// Not a manifest, or not what the frame was said to hold.
+        invalid = 2,
+        /// The signature is by none of the machine's keys (or the machine
+        /// has none: it takes no bundle).
+        unsigned = 3,
+        /// What was put is not the file the manifest names.
+        wrong_file = 4,
+        /// `need`, `put` or `commit` with no import begun, or `commit`
+        /// with files still missing.
+        not_ready = 5,
+        /// The volume is full.
+        no_space = 6,
+        /// The store's volume is not there, or failed.
+        io = 7,
+        /// A file of the bundle is not what its manifest names (`verify`).
+        corrupt = 8,
+    }
+
+    /// A bundle.
+    struct Bundle {
+        /// Its identity: 32 bytes.
+        id: bytes,
+        name: string,
+        files: u32,
+        /// The bytes of its files together.
+        bytes: u64,
+    }
+
+    /// The bundles, from the `from`th on, as many as fit a message; `next`
+    /// is where the next part starts, 0 when there are no more.
+    list @1 (from: u32) -> (bundles: array<Bundle>, next: u32) error Error requires read;
+
+    /// The root of bundle `id`: a `silica.fs.Directory` that reads.
+    open @2 (id: bytes) -> (root: cap<Endpoint>) error Error requires read;
+
+    /// Read every file of bundle `id` and check it against the manifest.
+    verify @3 (id: bytes) -> () error Error requires read;
+
+    /// Begin taking a bundle in: `frame` holds its manifest (`manifest`
+    /// bytes) and then its signature. An import begun before and not
+    /// committed is given up. Returns the bundle's identity.
+    begin @4 (frame: cap<Frame>, manifest: u32) -> (id: bytes) error Error requires import;
+
+    /// The first file of the manifest from `from` on that the store
+    /// lacks, by its index; `missing` is false when it lacks none.
+    need @5 (from: u32) -> (index: u32, missing: bool) error Error requires import;
+
+    /// The bytes of file `index`, or the next part of them: `len` bytes
+    /// at the start of `frame`. With `last` the file is complete and is
+    /// checked against the manifest.
+    put @6 (index: u32, frame: cap<Frame>, len: u32, last: bool) -> () error Error requires import;
+
+    /// Every file is there: the bundle exists from now on. Returns its
+    /// identity.
+    commit @7 () -> (id: bytes) error Error requires import;
+
+    /// Take bundle `id` out of the store.
+    remove @8 (id: bytes) -> () error Error requires remove;
+
+    /// Free the files no bundle names: how many, and their bytes.
+    collect @9 () -> (files: u32, bytes: u64) error Error requires remove;
+}
