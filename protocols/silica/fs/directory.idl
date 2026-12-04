@@ -25,7 +25,7 @@
 /// safe to repeat except that a repeated `create_file`, `create_dir`,
 /// `unlink` or `rename` whose first try did take effect answers
 /// `already_exists` or `not_found`.
-protocol silica.fs.Directory version 2 {
+protocol silica.fs.Directory version 3 {
     scopes {
         /// See the directory, list it, and open what is in it.
         read = 0,
@@ -78,6 +78,8 @@ protocol silica.fs.Directory version 2 {
         /// A capability passed in is not one of this service's directories,
         /// or lacks the right the call needs of it (version 2).
         invalid = 13,
+        /// The key opens no volume here (version 3).
+        wrong_key = 14,
     }
 
     /// What an object is.
@@ -177,4 +179,21 @@ protocol silica.fs.Directory version 2 {
     /// says. `corrupt` when anything is not so. The service answers nobody
     /// else meanwhile; that is why it takes `admin` (version 2).
     check @15 (data: bool) -> (files: u64, directories: u64, data_blocks: u64, tree_blocks: u64) error Error requires admin;
+
+    /// A recovery key for the volume: 32 random bytes that open it on any
+    /// machine (`recover`), made now and returned this once. The service
+    /// keeps no copy; a recovery key made before opens nothing from now
+    /// on. It is for whoever answers for the data to keep away from the
+    /// machine: the volume is otherwise sealed to this machine's secret,
+    /// which is lost with the machine, its TPM, or a change of its
+    /// firmware or loader (version 3).
+    recovery_key @16 () -> (key: bytes) error Error requires admin;
+
+    /// Open the volume this machine's secret does not open (`no_volume`
+    /// from every other call) with its recovery key, and seal it to this
+    /// machine's secret from now on: the machine it was sealed to before
+    /// no longer opens it; the recovery key still does. `wrong_key` when
+    /// the key is not the volume's; `already_exists` when a volume is
+    /// mounted; `no_volume` when there is none to open (version 3).
+    recover @17 (key: bytes) -> () error Error requires admin;
 }
