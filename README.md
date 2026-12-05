@@ -12,7 +12,7 @@ Silica's protocol definitions (`protocols/`), compiler (`idlc`), and `#![no_std]
 ## Protocols (`protocols/`)
 
 - `sample/echo.idl` — conformance & wire-vector test protocol
-- `silica/block/{device,partitions}.idl`, `silica/console/{port,terminal}.idl`, `silica/device/manager.idl`, `silica/display/device.idl`, `silica/entropy/{device,source}.idl`, `silica/input/device.idl`, `silica/fs/{directory,file,volumes}.idl`, `silica/log/reader.idl`, `silica/net/{device,tcp}.idl`, `silica/pkg/store.idl`, `silica/remote/session.idl`, `silica/system/manager.idl`, `silica/watchdog/device.idl`
+- `silica/block/{device,partitions}.idl`, `silica/console/{port,terminal}.idl`, `silica/device/manager.idl`, `silica/display/device.idl`, `silica/entropy/{device,source}.idl`, `silica/input/device.idl`, `silica/fs/{directory,file,volumes}.idl`, `silica/log/reader.idl`, `silica/net/{device,tcp}.idl`, `silica/pkg/store.idl`, `silica/remote/session.idl`, `silica/system/{manager,slots}.idl`, `silica/watchdog/device.idl`
 
 ## Local Checks
 

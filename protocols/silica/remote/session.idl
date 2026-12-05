@@ -38,7 +38,8 @@
 /// is not made (`add_log`, `program`).
 /// Channel 0 is this protocol; channel n is the n-th name `protocols`
 /// answers (from 1): `silica.system.Manager`, `silica.log.Reader`,
-/// `silica.device.Manager` and `silica.net.Tcp`, each through a capability
+/// `silica.device.Manager`, `silica.net.Tcp` and `silica.system.Slots`
+/// (a machine with installed slots), each through a capability
 /// the service manager minted for that owner alone from their line of the
 /// owners file (version 4; before, one capability for every owner, which
 /// the remote service held each owner to): its provider refuses what the
@@ -47,15 +48,18 @@
 /// (`silica-remote update` sends a program with `send`, a piece a call,
 /// then calls the manager's `update`: the remote service writes what that
 /// owner sent into memory the service manager lends it, `program`, and
-/// passes the call on).
+/// passes the call on; `silica-remote update-system` sends a new system
+/// a piece at a time, each piece then written by a `silica.system.Slots`
+/// `write` whose frame, which no session carries, the remote service makes
+/// of what was sent).
 /// `silica_remote` (system/remote/proto) implements the framing, and the
 /// host's `silica-remote` is a client written on it.
 protocol silica.remote.Session version 5 {
     /// Why a piece of a program was not taken (`send`, version 2) or why a
     /// policy refused a call (version 3).
     enum Error : u32 {
-        /// The owner may not update this machine's services
-        /// (`remote.owners`).
+        /// The owner may not update this machine's services or its system
+        /// (`remote.owners`: `update`, `system`).
         not_allowed = 1,
         /// Past the largest program a service runs on (16 MiB), or past
         /// the end of what was sent so far (a piece starts where the last
@@ -88,7 +92,8 @@ protocol silica.remote.Session version 5 {
     /// sending (at most 3,900 bytes a call; version 2): what a session has
     /// in place of memory to lend. The remote service keeps one program
     /// for each owner, in its own memory, until that owner's `update` on
-    /// the service manager's channel takes it (whatever its answer), the
+    /// the service manager's channel, or `write` on the system's, takes it
+    /// (whatever its answer), the
     /// owner starts another at byte 0, or the owner's last session ends.
     /// The service manager holds none of it before the `update`.
     send @2 (at: u64, data: bytes) -> () error Error;

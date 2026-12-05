@@ -1,0 +1,107 @@
+// The system as it is installed on a disk (M5-05): two slots, which one
+// boots, an update into the one that does not run, and installing.
+
+/// The machine's system, as it is installed: two slots of its disk, each
+/// one whole signed system (a kernel image, a boot archive, a command line
+/// and the boot signature that states the three: `silica_formats::slots`),
+/// and a boot state that says which one the loader boots.
+///
+/// The running system's slot is never written. An update is written into
+/// the other one (`begin`, `write`, `commit`). `commit` reads it back from
+/// the disk and checks it as the loader will: the signature in it is by
+/// the keys this machine's loader was built with (the boot archive's
+/// `boot.keys`), states exactly what was written, and is of an epoch no
+/// lower than the running system's. Only then is the slot put on trial,
+/// and the next boot boots it. A trial comes up when every service started
+/// at boot has served (`silica_rt::serving`); it is then the machine's
+/// system. One that does not, however it fails (a corrupt slot, a kernel
+/// that stops, a service that never serves, a hang the watchdog resets, a
+/// power cut), is given up on after its boots (`silica_formats::slots::TRIES`)
+/// and the slot before it boots again: no clock decides, and nobody need
+/// watch.
+///
+/// `revert` puts the other slot on trial as it is (the system before the
+/// last update, kept until the next one is written over it).
+///
+/// `install` makes another disk an installed disk of this system: the
+/// firmware's partition as this disk has it (the loader alone), a boot
+/// state, this system in its first slot, an empty second slot, and an
+/// empty data partition over the rest. A disk that holds a partition table
+/// is not written unless `erase` says so.
+protocol silica.system.Slots version 1 {
+    scopes {
+        /// `status`.
+        read = 0,
+        /// `begin`, `write`, `commit` and `revert`.
+        update = 1,
+        /// `install`.
+        install = 2,
+    }
+
+    /// Why a call was refused.
+    enum Error : u32 {
+        /// The machine was not booted from an installed disk.
+        not_installed = 1,
+        /// `write` or `commit` with no update begun; `revert` when the
+        /// other slot holds no system.
+        not_ready = 2,
+        /// Not a slot's bytes, or bytes outside the update `begin` said.
+        invalid = 3,
+        /// The slot's signature is not by this machine's boot keys, or
+        /// does not state what was written.
+        unsigned = 4,
+        /// Its epoch is lower than the running system's.
+        too_old = 5,
+        /// It is longer than a slot.
+        too_large = 6,
+        /// The disk failed.
+        io = 7,
+        /// `install`: no such disk, it is the one this system runs from,
+        /// or it holds a partition table and `erase` was not given.
+        not_blank = 8,
+        /// `install`: the disk is smaller than this system's disk needs.
+        too_small = 9,
+        /// `install`: its blocks are not the size of this system's disk's
+        /// (the firmware's partition is copied as it is).
+        unlike = 10,
+    }
+
+    /// A slot.
+    struct Slot {
+        /// It holds a system (its header is a slot's).
+        system: bool,
+        /// The epoch its signature states (0 when it holds none).
+        epoch: u64,
+        /// The bytes its system takes, and the slot's own.
+        bytes: u64,
+        size: u64,
+    }
+
+    /// Which slot runs, which boots when none is on trial, whether one is
+    /// on trial and the boots it has left, and the two slots.
+    status @1 () -> (running: u8, active: u8, trial: bool, tries: u8, slots: array<Slot>) error Error requires read;
+
+    /// Begin writing an update of `bytes` bytes (a slot image, as
+    /// `silica-image --slot` makes one) into the slot that does not run.
+    /// An update of it already on trial is taken off trial first. While
+    /// the running system is itself on trial the other slot is the system
+    /// before it, which is not written (`not_ready`).
+    begin @2 (bytes: u64) -> () error Error requires update;
+
+    /// `len` bytes at the start of `frame` are the update's bytes from
+    /// `at`, where the last `write` ended (an update is written in order;
+    /// `len` is a multiple of 4096 unless it ends the update).
+    write @3 (at: u64, frame: cap<Frame>, len: u32) -> () error Error requires update;
+
+    /// Every byte was written: check the slot and put it on trial.
+    /// Returns its epoch.
+    commit @4 () -> (epoch: u64) error Error requires update;
+
+    /// Put the slot that does not run on trial as it is (`not_ready`
+    /// while the running system is on trial).
+    revert @5 () -> () error Error requires update;
+
+    /// Make disk `disk` (as the device manager names it) an installed
+    /// disk of this system.
+    install @6 (disk: u32, erase: bool) -> () error Error requires install;
+}
