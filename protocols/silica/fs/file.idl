@@ -56,12 +56,12 @@ protocol silica.fs.File version 2 {
     /// The file's metadata.
     stat @1 () -> (stat: Stat) error Error requires read;
 
-    /// Up to `len` bytes from `offset`, at most 3584 in a call; fewer at
-    /// the end of the file, none past it.
+    /// Up to `len` bytes from `offset`, at most 4096 (a page) in a call;
+    /// fewer at the end of the file, none past it.
     read @2 (offset: u64, len: u32) -> (data: bytes) error Error requires read;
 
-    /// Write `data` (at most 3584 bytes) at `offset`; the file grows to
-    /// hold it, and a gap this leaves reads as zeros.
+    /// Write `data` (at most 4096 bytes, a page) at `offset`; the file
+    /// grows to hold it, and a gap this leaves reads as zeros.
     write @3 (offset: u64, data: bytes) -> (written: u32) error Error requires write;
 
     /// Read up to `len` bytes from `offset` into the caller's `frame` at

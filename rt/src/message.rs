@@ -354,3 +354,25 @@ pub fn decode_reply<'a, C, R: Decode<'a, C>, E: Decode<'a, C>>(
         }
     }
 }
+
+/// Where generated `dispatch` writes a reply: asked for only once the
+/// server's method has returned, so a transport can hand out memory that
+/// the method's own calls would have written over (its thread's IPC
+/// buffer, where the kernel takes the reply from without a copy). A byte
+/// slice or array is one that is always there.
+pub trait ReplyBuf {
+    /// The buffer, for the reply being written now.
+    fn buf(&mut self) -> &mut [u8];
+}
+
+impl ReplyBuf for [u8] {
+    fn buf(&mut self) -> &mut [u8] {
+        self
+    }
+}
+
+impl<const N: usize> ReplyBuf for [u8; N] {
+    fn buf(&mut self) -> &mut [u8] {
+        self
+    }
+}

@@ -121,6 +121,10 @@ impl<S> Loopback<S> {
 }
 
 impl Transport<Cap> for Loopback<EchoServer> {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         message: &mut [u8],
@@ -161,6 +165,10 @@ impl holder::Server<Cap> for HoldServer {
 }
 
 impl Transport<Cap> for Loopback<HoldServer> {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         message: &mut [u8],
@@ -189,6 +197,10 @@ struct Gone {
 }
 
 impl Transport<Cap> for Gone {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         _message: &mut [u8],
