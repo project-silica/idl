@@ -23,7 +23,7 @@
 /// plaintext is one call or one answer:
 ///
 /// - a call: a channel (1 byte), then an IDL request (`spec/IDL.md`,
-///   header and payload, at most 4000 bytes, carrying no capability);
+///   header and payload, at most 8000 bytes, carrying no capability);
 /// - its answer: the same channel, a status (1 byte: 0 the IDL reply
 ///   follows; 1 the protocol's provider went away during the call,
 ///   `peer_gone`; 2 the machine holds no capability to it, `revoked`;

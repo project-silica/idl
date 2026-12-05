@@ -744,13 +744,13 @@ impl Gen<'_> {
             "    /// Client of `{}`: one method per protocol method. A reply borrows the client until dropped.",
             p.name
         );
-        let _ = writeln!(o, "    pub struct Client<T, C> {{");
+        let _ = writeln!(o, "    pub struct Client<T: {RT}::Transport<C>, C> {{");
         let _ = writeln!(o, "        pub core: {RT}::ClientCore<T, C>,");
         let _ = writeln!(o, "    }}");
         let _ = writeln!(o);
         let _ = writeln!(
             o,
-            "    impl<T, C> ::core::convert::From<T> for Client<T, C> {{"
+            "    impl<T: {RT}::Transport<C>, C> ::core::convert::From<T> for Client<T, C> {{"
         );
         let _ = writeln!(o, "        fn from(transport: T) -> Self {{");
         let _ = writeln!(
@@ -796,7 +796,7 @@ impl Gen<'_> {
         let _ = writeln!(o);
         let _ = writeln!(
             o,
-            "    /// Buffer-decoupled client of `{}`: borrows a caller-supplied message buffer instead of embedding 4 KiB.",
+            "    /// Buffer-decoupled client of `{}`: borrows a caller-supplied message buffer instead of holding one.",
             p.name
         );
         let _ = writeln!(o, "    pub struct BorrowedClient<'b, T, C> {{");
@@ -948,12 +948,12 @@ impl Gen<'_> {
         let _ = writeln!(o, "    #[allow(deprecated)]");
         let _ = writeln!(
             o,
-            "    pub fn dispatch<C: {RT}::Capability, S: Server<C> + ?Sized>("
+            "    pub fn dispatch<C: {RT}::Capability, S: Server<C> + ?Sized, R: {RT}::ReplyBuf + ?Sized>("
         );
         let _ = writeln!(o, "        server: &mut S,");
         let _ = writeln!(o, "        request: &[u8],");
         let _ = writeln!(o, "        caps: {RT}::CapList<C>,");
-        let _ = writeln!(o, "        reply: &mut [u8],");
+        let _ = writeln!(o, "        reply: &mut R,");
         let _ = writeln!(o, "        reply_caps: &mut {RT}::CapList<C>,");
         let _ = writeln!(o, "    ) -> usize {{");
         let _ = writeln!(
@@ -969,13 +969,13 @@ impl Gen<'_> {
         let _ = writeln!(o, "    #[allow(deprecated)]");
         let _ = writeln!(
             o,
-            "    pub fn dispatch_scoped<C: {RT}::Capability, S: Server<C> + ?Sized>("
+            "    pub fn dispatch_scoped<C: {RT}::Capability, S: Server<C> + ?Sized, R: {RT}::ReplyBuf + ?Sized>("
         );
         let _ = writeln!(o, "        server: &mut S,");
         let _ = writeln!(o, "        caller: {RT}::Caller,");
         let _ = writeln!(o, "        request: &[u8],");
         let _ = writeln!(o, "        caps: {RT}::CapList<C>,");
-        let _ = writeln!(o, "        reply: &mut [u8],");
+        let _ = writeln!(o, "        reply: &mut R,");
         let _ = writeln!(o, "        reply_caps: &mut {RT}::CapList<C>,");
         let _ = writeln!(o, "    ) -> usize {{");
         let _ = writeln!(o, "        let _ = caller;");
@@ -989,7 +989,7 @@ impl Gen<'_> {
         );
         let _ = writeln!(
             o,
-            "            ::core::result::Result::Err(raw) => return {RT}::status_reply(reply, reply_caps, raw, VERSION, {RT}::Status::MalformedRequest),"
+            "            ::core::result::Result::Err(raw) => return {RT}::status_reply(reply.buf(), reply_caps, raw, VERSION, {RT}::Status::MalformedRequest),"
         );
         let _ = writeln!(o, "        }};");
         let _ = writeln!(
@@ -1010,7 +1010,7 @@ impl Gen<'_> {
                 let _ = writeln!(o, "                if !({cond}) {{");
                 let _ = writeln!(
                     o,
-                    "                    return {RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::Status::PermissionDenied);"
+                    "                    return {RT}::status_reply(reply.buf(), reply_caps, {ord}, VERSION, {RT}::Status::PermissionDenied);"
                 );
                 let _ = writeln!(o, "                }}");
             }
@@ -1027,37 +1027,37 @@ impl Gen<'_> {
                 let _ = writeln!(o, "                        match {call} {{");
                 let _ = writeln!(
                     o,
-                    "                            ::core::result::Result::Ok(rep) => rep.encode_message(reply, reply_caps),"
+                    "                            ::core::result::Result::Ok(rep) => rep.encode_message(reply.buf(), reply_caps),"
                 );
                 let _ = writeln!(
                     o,
-                    "                            ::core::result::Result::Err(err) => {RT}::encode_error_reply(reply, reply_caps, {ord}, VERSION, &err),"
+                    "                            ::core::result::Result::Err(err) => {RT}::encode_error_reply(reply.buf(), reply_caps, {ord}, VERSION, &err),"
                 );
                 let _ = writeln!(o, "                        }}");
             } else {
                 let _ = writeln!(
                     o,
-                    "                        {call}.encode_message(reply, reply_caps)"
+                    "                        {call}.encode_message(reply.buf(), reply_caps)"
                 );
             }
             let _ = writeln!(o, "                    }}");
             let _ = writeln!(
                 o,
-                "                    ::core::result::Result::Err(e) => return {RT}::status_reply(reply, reply_caps, {ord}, VERSION, {RT}::refusal(e)),"
+                "                    ::core::result::Result::Err(e) => return {RT}::status_reply(reply.buf(), reply_caps, {ord}, VERSION, {RT}::refusal(e)),"
             );
             let _ = writeln!(o, "                }}");
             let _ = writeln!(o, "            }}");
         }
         let _ = writeln!(
             o,
-            "            _ => return {RT}::status_reply(reply, reply_caps, ordinal, VERSION, {RT}::Status::UnknownMethod),"
+            "            _ => return {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, {RT}::Status::UnknownMethod),"
         );
         let _ = writeln!(o, "        }};");
         let _ = writeln!(o, "        match encoded {{");
         let _ = writeln!(o, "            ::core::result::Result::Ok(n) => n,");
         let _ = writeln!(
             o,
-            "            ::core::result::Result::Err(_) => {RT}::status_reply(reply, reply_caps, ordinal, VERSION, {RT}::Status::ReplyTooLarge),"
+            "            ::core::result::Result::Err(_) => {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, {RT}::Status::ReplyTooLarge),"
         );
         let _ = writeln!(o, "        }}");
         let _ = writeln!(o, "    }}");

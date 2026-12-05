@@ -95,9 +95,10 @@ fn interface(o: &mut String, p: &Protocol) {
             out.push_str(t);
             out.push('\n');
         } else if indent == 4
-            && t.starts_with("impl<T, C> ::core::convert::From<T> for Client<T, C>")
+            && t.starts_with("impl<T: ")
+            && t.contains("::core::convert::From<T> for Client<T, C>")
         {
-            out.push_str("impl<T, C> From<T> for Client<T, C>;  // `Client::from(transport)`\n\n");
+            out.push_str("impl<T: Transport<C>, C> From<T> for Client<T, C>;  // `Client::from(transport)`\n\n");
         } else if block {
             out.push_str(line.get(4..).unwrap_or(""));
             out.push('\n');
@@ -265,7 +266,7 @@ pub fn markdown(p: &Protocol) -> String {
          | `revoked` | The caller's capability to the provider was revoked (also in the middle of the call) or was never valid. |\n\
          | `peer_gone` | The provider ended or restarted while the call was pending. |\n\
          | `cancelled` | The caller cancelled the pending call. |\n\
-         | `too_large` | The request exceeds the message limits (4000 bytes, 4 capabilities); detected before sending. |\n\
+         | `too_large` | The request exceeds the message limits (8000 bytes, 4 capabilities); detected before sending. |\n\
          | `malformed_reply` | The reply could not be decoded. |\n\
          | `unknown_method` | The provider does not implement the method (it is older than the caller). |\n\
          | `malformed_request` | The provider could not decode the request. |\n\

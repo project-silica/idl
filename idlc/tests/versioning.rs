@@ -816,6 +816,10 @@ impl v2::counter::Server<Cap> for NewServer {
 struct ToOld(OldServer);
 
 impl Transport<Cap> for ToOld {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         message: &mut [u8],
@@ -839,6 +843,10 @@ impl Transport<Cap> for ToOld {
 struct ToNew(NewServer);
 
 impl Transport<Cap> for ToNew {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         message: &mut [u8],

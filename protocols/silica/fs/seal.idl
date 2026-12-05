@@ -1,0 +1,72 @@
+// The machine volume's key, held apart from the filesystem service (M5-08).
+
+/// What is done with the key of the machine's volume, by the one process
+/// that holds it, for the filesystem service alone.
+///
+/// The volume key opens every block the volume ever wrote. Every program
+/// that uses a file calls the filesystem service, so its address space is
+/// the one entered most: isolating it (`secrets`) cost every call two
+/// predictor flushes, and holding the key in it put the key in the
+/// address space attacked most. So the key lives in a process that holds
+/// it and nothing else, isolated, and the filesystem service asks it to
+/// seal and open blocks; the service holds what it serves (its files'
+/// bytes) and one key derived for one purpose: where directory entries
+/// are placed (`unlock`, `create`).
+///
+/// The service lends one frame (`attach`). `seal` and `open` work on its
+/// first bytes in place: `ad` bytes bound to the block in the clear, then
+/// `len` bytes sealed. Slots and the volume's identity are as the volume's
+/// superblock holds them (`silica-fs`): a slot is 64 bytes, `slots` all
+/// four.
+///
+/// Which keys open a volume is this process's to say: the machine's own
+/// key (`key`: made from the machine's secret, on no disk), a recovery key
+/// the caller gives, or none at all when the image says the volume is to
+/// be in the clear (`clear=1`).
+protocol silica.fs.Seal version 1 {
+    scopes {
+        /// Every method.
+        seal = 0,
+    }
+
+    enum Error : u32 {
+        /// No volume key yet: `unlock` or `create` first.
+        locked = 1,
+        /// No slot opens with the keys this process may use.
+        wrong_key = 2,
+        /// What was opened is not what was sealed there.
+        corrupt = 3,
+        /// No frame is attached, the bytes named are outside it, or an
+        /// argument has the wrong length.
+        invalid = 4,
+        /// The machine has no secret to seal a volume to, and the image
+        /// does not say the volume is to be in the clear.
+        no_key = 5,
+    }
+
+    /// Lend the frame `seal` and `open` work in (one page or more); it
+    /// replaces any lent before.
+    attach @1 (frame: cap<Frame>) -> () error Error requires seal;
+
+    /// Take the volume key out of the first of `slots` that opens: with
+    /// `recovery` (32 bytes), a slot that key wraps; with none, the slot
+    /// of this machine (or, on an image that says so, the clear slot).
+    /// Returns the key entries are placed by.
+    unlock @2 (uuid: bytes, slots: bytes, recovery: bytes) -> (names: bytes) error Error requires seal;
+
+    /// A new volume key, for a new volume `uuid`: the slot that opens it
+    /// on this machine, and the key entries are placed by.
+    create @3 (uuid: bytes) -> (slot: bytes, names: bytes) error Error requires seal;
+
+    /// A new slot for the unlocked volume `uuid`: with `recovery`, under a
+    /// new recovery key, returned this once; without, this machine's.
+    slot @4 (uuid: bytes, recovery: bool) -> (slot: bytes, key: bytes) error Error requires seal;
+
+    /// Seal the frame's bytes `ad .. ad + len` in place as the block at
+    /// `addr` written in transaction `txg`, binding the first `ad` to it.
+    seal @5 (addr: u64, txg: u64, ad: u32, len: u32) -> (tag: bytes) error Error requires seal;
+
+    /// Open in place what `seal` made with `tag`; `corrupt`, and the bytes
+    /// left as they were, when it is not that.
+    open @6 (addr: u64, txg: u64, tag: bytes, ad: u32, len: u32) -> () error Error requires seal;
+}

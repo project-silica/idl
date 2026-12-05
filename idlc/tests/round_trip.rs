@@ -89,6 +89,10 @@ fn a_request_with_an_unknown_enum_value_is_refused() {
 struct Loopback(EchoServer);
 
 impl Transport<Cap> for Loopback {
+    type Message = silica_idl_rt::Inline;
+    fn message() -> silica_idl_rt::Inline {
+        silica_idl_rt::Inline::new()
+    }
     fn call(
         &mut self,
         message: &mut [u8],

@@ -71,6 +71,16 @@ pub enum CallError<E> {
 /// call/reply IPC; host tests implement it with a direct call of a
 /// generated `dispatch`.
 pub trait Transport<C> {
+    /// The message buffer a client of this transport holds (at least
+    /// [`MAX_MESSAGE`] bytes): the request is encoded into it and the reply
+    /// arrives over it. [`Inline`] keeps it in the client; a runtime may
+    /// keep it elsewhere (Silica's takes it from a pool, so a client is a
+    /// few words and making one clears nothing).
+    type Message: AsMut<[u8]>;
+
+    /// A buffer for a new client.
+    fn message() -> Self::Message;
+
     /// Sends the request in `message[..len]` with the capabilities `caps`,
     /// waits for the reply, writes the reply over `message` (whose length
     /// is at least `MAX_MESSAGE`; the request is dead once sent) and its
@@ -89,22 +99,43 @@ pub trait Transport<C> {
     ) -> Result<usize, TransportError>;
 }
 
-/// A transport with its message buffer: the request is encoded into it and
-/// the reply arrives over it, so a client carries one message's worth of
-/// memory. (Not the IPC buffer itself: every client of a thread shares that
-/// one, and a reply's views outlive the call.) Generated clients wrap one;
-/// a reply borrows the client until it is dropped.
-pub struct ClientCore<T, C> {
+/// A message buffer held in the client itself ([`Transport::Message`]).
+pub struct Inline(pub [u8; MAX_MESSAGE]);
+
+impl Inline {
+    pub fn new() -> Inline {
+        Inline([0; MAX_MESSAGE])
+    }
+}
+
+impl Default for Inline {
+    fn default() -> Inline {
+        Inline::new()
+    }
+}
+
+impl AsMut<[u8]> for Inline {
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+/// A transport with its message buffer ([`Transport::Message`]): the
+/// request is encoded into it and the reply arrives over it. (Not the IPC
+/// buffer itself: every client of a thread shares that one, and a reply's
+/// views outlive the call.) Generated clients wrap one; a reply borrows
+/// the client until it is dropped.
+pub struct ClientCore<T: Transport<C>, C> {
     pub transport: T,
-    message: [u8; MAX_MESSAGE],
+    message: T::Message,
     _caps: PhantomData<fn(C)>,
 }
 
-impl<T, C> ClientCore<T, C> {
+impl<T: Transport<C>, C> ClientCore<T, C> {
     pub fn new(transport: T) -> Self {
         Self {
             transport,
-            message: [0; MAX_MESSAGE],
+            message: T::message(),
             _caps: PhantomData,
         }
     }
@@ -113,8 +144,8 @@ impl<T, C> ClientCore<T, C> {
     /// provider answered with) is not kept until the next call overwrites
     /// it. The buffer is dead between calls.
     pub fn wipe(&mut self) {
-        self.message.fill(0);
-        core::hint::black_box(&self.message);
+        self.message.as_mut().fill(0);
+        core::hint::black_box(self.message.as_mut());
     }
 }
 
@@ -195,7 +226,7 @@ impl<T: Transport<C>, C: Capability> ClientCore<T, C> {
     ) -> Result<R, CallError<E>> {
         call_with_buf(
             &mut self.transport,
-            &mut self.message,
+            self.message.as_mut(),
             ordinal,
             version,
             params,

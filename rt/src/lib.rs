@@ -23,12 +23,12 @@ mod message;
 
 pub use array::{Array, ArrayIter};
 pub use client::{
-    BorrowedClientCore, CallError, ClientCore, Transport, TransportError, call_with_buf,
+    BorrowedClientCore, CallError, ClientCore, Inline, Transport, TransportError, call_with_buf,
 };
 pub use codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, One, missing};
 pub use message::{
-    Header, Status, decode_reply, decode_request, encode_error_reply, encode_message, encode_reply,
-    encode_request, encode_status_reply, refusal, request_ordinal, status_reply,
+    Header, ReplyBuf, Status, decode_reply, decode_request, encode_error_reply, encode_message,
+    encode_reply, encode_request, encode_status_reply, refusal, request_ordinal, status_reply,
 };
 
 use core::cell::Cell;
@@ -38,8 +38,9 @@ use core::marker::PhantomData;
 /// Header length in bytes.
 pub const HEADER_LEN: usize = 16;
 /// Largest message, header included: what one kernel message carries
-/// (500 words; `kernel/abi`). Anything larger travels in a shared Frame.
-pub const MAX_MESSAGE: usize = 4000;
+/// (1000 words; `kernel/abi`): a page of data and the words of the call
+/// that moves it. Anything larger travels in a shared Frame.
+pub const MAX_MESSAGE: usize = 8000;
 /// Most capabilities one message carries.
 pub const MAX_CAPS: usize = 4;
 /// Deepest nesting of field lists (the payload's own list is depth 1).
