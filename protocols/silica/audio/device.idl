@@ -1,0 +1,85 @@
+// The audio device class protocol (M6): capability-scoped PCM playback and
+// capture over a shared-memory ring, as Intel HDA and virtio-sound provide it.
+
+/// An audio output/input device streaming interleaved PCM frames through a
+/// client-lent shared memory ring (`silica_ring` pacing, zero polling, zero
+/// idle wakeups when stopped).
+///
+/// One client owns each stream direction at a time: `open_stream` while a
+/// client's ring capability is still live is refused with `in_use`
+/// (Invariant 5). Revoking the ring frame stops DMA cleanly without faulting
+/// the driver (`mem::Lent`).
+protocol silica.audio.Device version 1 {
+    /// Stream direction.
+    enum Direction : u32 {
+        playback = 1,
+        capture = 2,
+    }
+
+    /// Sample encoding for interleaved PCM frames.
+    enum Format : u32 {
+        /// Signed 16-bit little-endian integer samples.
+        pcm_s16le = 1,
+        /// Signed 24-bit in 32-bit little-endian container.
+        pcm_s24le = 2,
+        /// IEEE-754 32-bit float samples in [-1.0, 1.0].
+        pcm_f32le = 3,
+    }
+
+    /// Why a call was refused or failed.
+    enum Error : u32 {
+        /// The shared ring frame is missing, too small, or lacks required rights.
+        bad_memory = 1,
+        /// Another client already holds this stream direction.
+        in_use = 2,
+        /// Requested direction or stream parameters are unsupported by hardware.
+        unsupported = 3,
+        /// Stream has not been opened.
+        not_open = 4,
+        /// Device hardware error or timeout.
+        hardware = 5,
+    }
+
+    /// Hardware capabilities and active stream geometry.
+    struct Info {
+        /// Human-readable output/controller name (e.g. "Intel HDA ALC256").
+        name: string,
+        /// Bitmask of supported directions: bit 0 playback, bit 1 capture.
+        directions: u32,
+        /// Number of interleaved channels (e.g. 2 for stereo).
+        channels: u32,
+        /// Hardware sample rate in Hz (e.g. 48000).
+        sample_rate_hz: u32,
+        /// Hardware DMA period length in audio frames (e.g. 480 for 10 ms @ 48 kHz).
+        period_frames: u32,
+        /// PCM sample format.
+        format: Format,
+    }
+
+    /// Live stream telemetry for zero-underrun verification.
+    struct Stats {
+        /// Total PCM frames transferred to/from hardware since `open_stream`.
+        frames_transferred: u64,
+        /// Count of hardware period underruns (playback) or overruns (capture).
+        underruns: u64,
+        /// Whether hardware DMA is currently running.
+        running: bool,
+    }
+
+    /// Query device geometry and capabilities.
+    info @1 () -> (info: Info);
+
+    /// Attach a client-lent ring frame and period-complete notification for
+    /// `direction`. `events` is signalled whenever a hardware period finishes
+    /// and the client requested wakeups.
+    open_stream @2 (direction: Direction, ring: cap<Frame>, events: cap<Notification>) -> () error Error;
+
+    /// Start hardware DMA streaming on the opened `direction`.
+    start @3 (direction: Direction) -> () error Error;
+
+    /// Stop hardware DMA streaming cleanly (zero idle wakeups while stopped).
+    stop @4 (direction: Direction) -> () error Error;
+
+    /// Query live frame and underrun counters for `direction`.
+    stats @5 (direction: Direction) -> (stats: Stats) error Error;
+}

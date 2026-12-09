@@ -17,7 +17,11 @@
 /// class (version 3); `restart` and `describe` any device with `control`
 /// (version 2; before, any holder could open any device and restart any
 /// driver).
-protocol silica.device.Manager version 4 {
+/// `list`, `open` and `watch` of `audio` devices need `audio` (version 5);
+/// bus drivers holding `bus` (version 5) may `publish` and `unpublish`
+/// hotplugged child devices (such as USB HID keyboards and pointers) whose
+/// endpoints are revoked automatically if the bus driver ends.
+protocol silica.device.Manager version 5 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No device with that identity has a running driver.
@@ -35,7 +39,7 @@ protocol silica.device.Manager version 4 {
         block = 1,
         /// A display; its driver speaks `silica.display.Device`.
         display = 2,
-        /// A keyboard (later pointers); its driver speaks `silica.input.Device`.
+        /// A keyboard, pointer, or tablet; its driver speaks `silica.input.Device`.
         input = 3,
         /// A network interface; its driver speaks `silica.net.Device`.
         network = 4,
@@ -51,6 +55,10 @@ protocol silica.device.Manager version 4 {
         /// A Trusted Platform Module (TPM 2.0); its driver speaks
         /// `silica.tpm.Device` (version 4).
         tpm = 8,
+        /// An audio device; its driver speaks `silica.audio.Device` (version 5).
+        audio = 9,
+        /// A USB host controller (xHCI, version 5).
+        usb = 10,
     }
 
     /// A device with a running driver.
@@ -119,4 +127,16 @@ protocol silica.device.Manager version 4 {
     /// Needs `delegate`, which the service manager gives only the provider
     /// of `silica.block.Partitions`, and the device's class (version 3).
     open_for @6 (id: u32, client: u32, gone: option<cap<Notification>>) -> (driver: cap<Endpoint>) error Error;
+
+    /// Publish a hotplugged child device (e.g. a USB HID keyboard or pointer)
+    /// served on `endpoint` under `class`. Needs `bus` scope (granted only to
+    /// bus host drivers such as `xhci`). Returns the synthetic device identity
+    /// assigned to this child; watchers of `class` are signalled at once, and
+    /// all derived handles are revoked if the child is unpublished or its
+    /// publisher ends (version 5).
+    publish @7 (class: Class, driver: string, endpoint: cap<Endpoint>) -> (id: u32) error Error;
+
+    /// Withdraw a child device previously published by this caller, signalling
+    /// its clients' `gone` notifications and watchers of its class (version 5).
+    unpublish @8 (id: u32) -> () error Error;
 }

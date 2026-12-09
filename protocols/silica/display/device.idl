@@ -15,7 +15,12 @@
 /// (version 2; before, it replaced the frame unnoticed). A client that
 /// hears its driver ended (the device manager's death notice) opens the
 /// new one, attaches again and presents the whole screen.
-protocol silica.display.Device version 2 {
+/// Version 3 adds multi-output enumeration (`outputs`), per-output frame
+/// attachment and presentation (`attach_output`, `present_output` with
+/// optional completion notification for zero-poll vsync pacing), and an
+/// optional hardware cursor plane (`set_cursor`). Single-output callers
+/// (`mode`, `attach`, `present`) continue targeting output 0 unchanged.
+protocol silica.display.Device version 3 {
     /// How pixels are laid out.
     enum Format : u32 {
         /// Four bytes a pixel, in memory order red, green, blue, unused.
@@ -39,6 +44,21 @@ protocol silica.display.Device version 2 {
         height: u32,
     }
 
+    /// One scanout / output of a display device (version 3).
+    struct Output {
+        /// Stable output identifier (0 for the primary output).
+        id: u32,
+        /// Current mode of this output.
+        mode: Mode,
+        /// Layout position in virtual desktop coordinates.
+        x: i32,
+        y: i32,
+        /// Nominal refresh rate in millihertz (e.g. 60000 for 60 Hz; 0 if unknown).
+        refresh_mhz: u32,
+        /// Whether a display is currently connected on this output.
+        connected: bool,
+    }
+
     /// Why a call was refused.
     enum Error : u32 {
         /// The frame is not one the driver can read.
@@ -50,6 +70,8 @@ protocol silica.display.Device version 2 {
         outside = 3,
         /// Another client's frame is attached (version 2).
         in_use = 4,
+        /// No output with that identifier exists on this device (version 3).
+        no_such_output = 5,
     }
 
     /// The mode the display is in. It does not change while the driver runs.
@@ -63,4 +85,18 @@ protocol silica.display.Device version 2 {
     /// each row `stride` pixels after the one before. Returns when they
     /// have been read: the client may draw over them.
     present @3 (rect: Rect, offset: u64, stride: u32) -> () error Error;
+
+    /// All outputs (scanouts) exposed by this display device (version 3).
+    outputs @4 () -> (outputs: array<Output>);
+
+    /// Attach `pixels` to `output` (single-holder per output, version 3).
+    attach_output @5 (output: u32, pixels: cap<Frame>) -> () error Error;
+
+    /// Present `rect` from the frame attached to `output`. If `done` is given,
+    /// the driver signals it when the scanout/flush completes (version 3).
+    present_output @6 (output: u32, rect: Rect, offset: u64, stride: u32, done: option<cap<Notification>>) -> () error Error;
+
+    /// Update the optional hardware cursor on `output` (64x64 RGBA in `pixels`,
+    /// or `none` to hide or only reposition when already set, version 3).
+    set_cursor @7 (output: u32, pixels: option<cap<Frame>>, x: i32, y: i32, hot_x: u32, hot_y: u32) -> () error Error;
 }
