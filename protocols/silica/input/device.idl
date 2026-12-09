@@ -1,23 +1,32 @@
 // The input device class protocol: keyboards (and later pointers), as
 // every input driver provides it.
 
-/// An input device: a keyboard.
+/// An input device: keyboard, relative pointer, absolute tablet, or composite
+/// HID device (version 3).
 ///
 /// Events travel through a ring in a frame the client shares (`connect`),
-/// not as calls: the driver adds a record per key pressed or released and
-/// signals the client's notification when the client said it sleeps (the
-/// `silica_ring` rule). A record is 8 bytes: the key as a USB HID keyboard
-/// usage (u16, page 7: 0x04 is A, 0x28 Enter, 0xE0 to 0xE7 the modifiers),
-/// whether it went down (u8: 1) or up (0), then five bytes of zeros. The
-/// ring holds 256 records; when the client does not keep up, the newest
-/// keys are dropped. Layouts (which character a key makes) are the client's
+/// not as calls: the driver adds an 8-byte record per event and signals the
+/// client's notification when the client said it sleeps (the `silica_ring`
+/// rule). Byte 7 is the record tag (backwards compatible with v1/v2 where
+/// byte 7 was zero):
+/// - `0` (key): bytes 0..2 USB HID keyboard usage (u16 LE, page 7), byte 2
+///   down (1) or up (0), bytes 3..7 zero.
+/// - `1` (rel_motion): bytes 0..2 `dx` (i16 LE), bytes 2..4 `dy` (i16 LE).
+/// - `2` (abs_motion): bytes 0..2 `x` (u16 LE, 0..32767), bytes 2..4 `y`
+///   (u16 LE, 0..32767).
+/// - `3` (button): bytes 0..2 button index (u16 LE: 1 left, 2 right, 3 middle,
+///   4 back, 5 forward), byte 2 down (1) or up (0).
+/// - `4` (wheel): bytes 0..2 `dx` (i16 LE), bytes 2..4 `dy` (i16 LE, positive
+///   scrolls up).
+///
+/// The ring holds 256 records; when the client does not keep up, the newest
+/// events are dropped. Layouts (which character a key makes) are the client's
 /// business, not the driver's.
 ///
 /// One client is connected at a time: a `connect` while the connected
 /// client is still there (its ring not taken back) is refused, so nobody
-/// else who holds the driver's endpoint can take its keystrokes over
-/// (version 2; before, a new `connect` replaced the old one unnoticed).
-protocol silica.input.Device version 2 {
+/// else who holds the driver's endpoint can take its input over (version 2).
+protocol silica.input.Device version 3 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The frame is not a frame of 4 KiB the driver may write.
@@ -29,6 +38,12 @@ protocol silica.input.Device version 2 {
     /// What kind of device it is.
     enum Kind : u32 {
         keyboard = 1,
+        /// Relative pointing device (mouse / trackpad, version 3).
+        pointer = 2,
+        /// Absolute pointing device (tablet / touchscreen, version 3).
+        tablet = 3,
+        /// Combined keyboard + pointer HID device (version 3).
+        composite = 4,
     }
 
     /// What the device is.
