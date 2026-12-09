@@ -16,7 +16,7 @@
 /// and `open` (version 2; before, any holder could open any partition).
 /// It is the owner's tools'; a program that needs one partition is given
 /// the block capability `open` returns, which reaches that partition only.
-protocol silica.block.Partitions version 2 {
+protocol silica.block.Partitions version 3 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No partition has that identity.
@@ -41,6 +41,8 @@ protocol silica.block.Partitions version 2 {
         kind: string,
         /// Its name, as the table gives it.
         name: string,
+        /// The disk's GPT GUID, in the usual text form (version 3).
+        disk_guid: string,
     }
 
     /// The partitions of every disk, from the `from`th on, as many as fit a
