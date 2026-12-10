@@ -1,0 +1,127 @@
+// Capability-scoped isolated media decoder protocol (M7b / M8-ready):
+// connects untrusted media consumers (`browser-content` / apps) to a
+// stateless, zero-authority `browser-media` decoder sandbox.
+
+/// Isolated, stateless media demuxer & codec sandbox (`browser-media`).
+///
+/// Security boundary (Invariants #1, #2, #6, #9):
+/// - `browser-media` holds ZERO filesystem, ZERO network, ZERO display,
+///   ZERO audio device, and ZERO cookie/secret capabilities.
+/// - The caller pays for all memory (Move #3): compressed bitstream ring,
+///   triple-buffered decoded video frame pool, and PCM audio output ring are
+///   lent as `Frame` capabilities by the caller and return in O(1) on close
+///   or revocation.
+/// - On `peer_gone` (decoder crashed on a hostile bitstream), the supervisor
+///   reclaims 100% of the decoder's Untyped in O(1) and spawns a fresh
+///   instance on the preserved endpoint; the caller cleanly reports or
+///   recovers playback without crashing.
+/// - Hardware-ready for M8 (Intel Tiger Lake Quick Sync / `wgpu`): supports
+///   both `bgra8888` (SWGL/CPU upload) and `nv12` (zero-copy GPU YUV plane)
+///   in caller-lent DMA-safe `Frame` pools.
+protocol silica.media.Decoder version 1 {
+    /// Why a decoder call was refused or failed.
+    enum Error : u32 {
+        /// Unknown session ID, invalid arguments, or undersized lent Frame.
+        invalid = 1,
+        /// Unsupported container format or audio/video codec.
+        unsupported = 2,
+        /// Corrupted container box or malformed codec bitstream.
+        malformed = 3,
+        /// Exceeded hard safety bounds (resolution, track count, packet size).
+        limit_exceeded = 4,
+        /// Maximum concurrent decode sessions reached.
+        no_room = 5,
+        /// Hardware decode engine error (M8).
+        hardware = 6,
+    }
+
+    /// Lifecycle state of one media decode session.
+    enum SessionState : u32 {
+        /// Probing container header / stream metadata.
+        probing = 1,
+        /// Metadata known; session is paused and parked with 0 idle wakeups.
+        ready = 2,
+        /// Actively demuxing and decoding frames into caller-lent rings.
+        playing = 3,
+        /// Demuxer needs bytes starting at `need_byte_offset` (e.g. moov-at-end or seek).
+        need_seek = 4,
+        /// End of stream reached cleanly.
+        eos = 5,
+        /// Unrecoverable decode error on this session.
+        failed = 6,
+    }
+
+    /// Pixel layout for decoded video slots inside `video_pool`.
+    enum PixelFormat : u32 {
+        /// 32-bit BGRA8888 top-down (direct WebRender/SWGL upload).
+        bgra8888 = 1,
+        /// 8-bit Y plane followed by interleaved UV plane (M8 HW decode / GPU shader).
+        nv12 = 2,
+    }
+
+    /// Color matrix reported for decoded video frames.
+    enum ColorSpace : u32 {
+        /// ITU-R BT.709 (HD / standard web video).
+        bt709 = 1,
+        /// ITU-R BT.601 (SD video).
+        bt601 = 2,
+        /// ITU-R BT.2020 (UHD / HDR).
+        bt2020 = 3,
+    }
+
+    /// Open a new decode session backed strictly by caller-lent shared memory:
+    /// - `bitstream_ring`: compressed input byte-stream ring (`silica_rt::ring` ABI)
+    /// - `video_pool`: triple-buffered decoded video frame pool (64-byte slot header + pixels)
+    /// - `audio_ring`: decoded 48 kHz Stereo S16LE PCM ring (`silica_rt::ring` ABI)
+    /// - `wake`: notification signaled on new video frame, audio data, metadata, seek need, or EOS
+    open @1 (
+        mime_hint: string,
+        total_size: u64,
+        seekable: bool,
+        preferred_format: PixelFormat,
+        bitstream_ring: cap<Frame>,
+        video_pool: cap<Frame>,
+        audio_ring: cap<Frame>,
+        wake: cap<Notification>,
+    ) -> (session_id: u32) error Error;
+
+    /// Notify the decoder that new compressed bytes (starting at `byte_offset`)
+    /// have been written to `bitstream_ring`, or that end-of-stream (`eos`) was reached.
+    notify_data @2 (session_id: u32, byte_offset: u64, eos: bool) -> () error Error;
+
+    /// Flush codec DPB and seek to `target_ns` (nearest preceding keyframe).
+    /// Returns `need_byte_offset` if caller must fetch a new byte range (`u64::MAX` if buffered).
+    seek @3 (session_id: u32, target_ns: u64) -> (need_byte_offset: u64) error Error;
+
+    /// Pause or resume decoding. When `playing` is false, the decoder parks with
+    /// strictly zero idle wakeups.
+    set_playing @4 (session_id: u32, playing: bool) -> () error Error;
+
+    /// Query current session state, stream metadata, latest rendered video slot,
+    /// and any pending byte-range seek offset.
+    poll_status @5 (session_id: u32) -> (
+        state: SessionState,
+        duration_ns: u64,
+        video_width: u32,
+        video_height: u32,
+        fps_num: u32,
+        fps_den: u32,
+        pixel_format: PixelFormat,
+        color_space: ColorSpace,
+        audio_rate_hz: u32,
+        audio_channels: u32,
+        latest_video_slot: u32,
+        latest_video_seq: u64,
+        latest_video_pts_ns: i64,
+        need_byte_offset: u64,
+        dropped_frames: u32,
+    ) error Error;
+
+    /// Replace `video_pool` mid-stream (release-before-grow) when adaptive bitrate
+    /// playback switches resolution or pixel format.
+    reconfigure_video @6 (session_id: u32, video_pool: cap<Frame>, preferred_format: PixelFormat) -> () error Error;
+
+    /// Close `session_id`, unmap all caller-lent frames, and free decoder state.
+    /// Idempotent (`invalid` if already closed).
+    close @7 (session_id: u32) -> () error Error;
+}
