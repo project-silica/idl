@@ -1,0 +1,89 @@
+// Capability-scoped desktop session and login supervisor protocol (`sessiond`).
+
+/// Desktop session supervisor: presents the login screen, unlocks user-scoped
+/// capabilities on authentication, spawns desktop applications with strictly
+/// scoped grants, persists workspace state across restarts, and revokes grants
+/// on demand from the Capability Shield popover.
+///
+/// On `revoked`, the caller lost its session authority. On `peer_gone`,
+/// `sessiond` restarted and restored session state; callers re-query `status`.
+protocol silica.session.Manager version 1 {
+    scopes {
+        /// Read session state and active capability grants.
+        observe = 0,
+        /// Authenticate, lock, launch apps, change theme, and revoke grants.
+        control = 1,
+    }
+
+    /// Lifecycle state of the desktop session.
+    enum State : u32 {
+        locked = 1,
+        active = 2,
+        restoring = 3,
+    }
+
+    /// Why a session request was refused.
+    enum Error : u32 {
+        bad_credentials = 1,
+        locked = 2,
+        unknown_app = 3,
+        unknown_grant = 4,
+        spawn_failed = 5,
+        already_active = 6,
+    }
+
+    /// Status of one desktop application managed by `sessiond`.
+    struct AppInfo {
+        app_id: string,
+        name: string,
+        running: bool,
+        restarts: u32,
+    }
+
+    /// One live capability grant held by a desktop application.
+    struct GrantRecord {
+        grant_id: u64,
+        app_id: string,
+        app_name: string,
+        scope_label: string,
+        active: bool,
+    }
+
+    /// Snapshot of current desktop session state.
+    struct SessionStatus {
+        state: State,
+        user: string,
+        dark_theme: bool,
+        tpm_verified: bool,
+        compositor_restarts: u32,
+        apps: array<AppInfo>,
+    }
+
+    /// Query current session state, active theme, and running desktop apps.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    status @1 () -> (status: SessionStatus) requires observe | control;
+
+    /// Unlock the desktop session for `user` with `passphrase`.
+    /// Safe to retry (`already_active` if a prior attempt succeeded).
+    login @2 (user: string, passphrase: string) -> () error Error requires control;
+
+    /// Lock the active desktop session immediately.
+    /// Idempotent and safe to retry after `cancelled`.
+    lock @3 () -> () error Error requires control;
+
+    /// Launch or focus a desktop application (`"terminal"`, `"files"`, `"settings"`).
+    /// Idempotent for already-running single-instance apps; safe to retry.
+    launch @4 (app_id: string) -> () error Error requires control;
+
+    /// List all currently active capability grants held by desktop applications.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    list_grants @5 () -> (grants: array<GrantRecord>) requires observe | control;
+
+    /// Immediately revoke capability grant `grant_id` (O(1) kernel revocation).
+    /// Idempotent (`unknown_grant` if already revoked) and safe to retry.
+    revoke_grant @6 (grant_id: u64) -> () error Error requires control;
+
+    /// Set and persist the user's preferred visual theme (`false` = Daylight Quartz,
+    /// `true` = Dark Prism). Idempotent and safe to retry after `cancelled`.
+    set_theme @7 (dark_theme: bool) -> () error Error requires control;
+}

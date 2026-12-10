@@ -1,0 +1,88 @@
+// Capability-scoped window surface protocol between an application and the
+// desktop compositor.
+
+/// One capability-scoped window surface owned by a single client.
+///
+/// Pixel buffers live in the client's memory (Move #3: the holder pays): the
+/// client lends a `Frame` read-only via `attach`, draws damaged rectangles into
+/// it, and calls `commit`. Input and configure events arrive through a
+/// client-lent shared event ring + notification (`attach_events`) with zero
+/// polling and zero idle wakeups.
+///
+/// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
+/// the client discards its `Surface` handle, obtains a fresh one from
+/// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
+protocol silica.ui.Surface version 1 {
+    /// Why a surface request was refused.
+    enum Error : u32 {
+        bad_memory = 1,
+        invalid_size = 2,
+        not_attached = 3,
+        outside = 4,
+        closed = 5,
+    }
+
+    /// Window tiling / presentation state.
+    enum Tile : u32 {
+        floating = 1,
+        left = 2,
+        right = 3,
+        maximized = 4,
+    }
+
+    /// Rectangle in surface-local pixels.
+    struct Rect {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    }
+
+    /// Latest geometry, focus, and theme state assigned by the compositor.
+    struct Configure {
+        serial: u64,
+        width: u32,
+        height: u32,
+        scale_pct: u32,
+        focused: bool,
+        dark_theme: bool,
+        tile: Tile,
+        closed: bool,
+    }
+
+    /// Lend a read-only BGRA8888 pixel frame backing this surface.
+    /// Idempotent and safe to retry after `cancelled`; re-call on a new surface after `peer_gone`.
+    attach @1 (pixels: cap<Frame>, width: u32, height: u32, stride: u32) -> () error Error;
+
+    /// Commit damaged surface rectangles and optionally request a vsync-paced
+    /// `frame_done` notification when composited.
+    /// Idempotent and safe to retry after `cancelled`.
+    commit @2 (damage: array<Rect>, frame_done: option<cap<Notification>>) -> () error Error;
+
+    /// Update the window title and application identifier shown in chrome and dock.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_title @3 (title: string, app_id: string) -> () error Error;
+
+    /// Declare bounded surface-local rectangles that receive optical glass backdrop
+    /// blur (e.g. window header strips). Empty array disables glass for the surface.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_glass_regions @4 (regions: array<Rect>) -> () error Error;
+
+    /// Lend a 4 KiB event ring frame and wakeup notification for zero-poll input
+    /// and configure delivery, returning the initial `Configure` state.
+    /// Idempotent and safe to retry after `cancelled`.
+    attach_events @5 (ring: cap<Frame>, events: cap<Notification>) -> (configure: Configure) error Error;
+
+    /// Acknowledge receipt of a `Configure` serial.
+    /// Idempotent and safe to retry after `cancelled`.
+    ack_configure @6 (serial: u64) -> () error Error;
+
+    /// Request a window tiling transition or window close (hairline chrome buttons).
+    /// Safe to retry for tiling; `close = true` is terminal once processed.
+    request_action @7 (tile: Tile, close: bool) -> () error Error;
+
+    /// Register this surface's accessibility tree provider with the compositor so
+    /// its widgets appear inside the root desktop accessibility tree.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_a11y @8 (a11y: endpoint<silica.ui.A11y>) -> () error Error;
+}
