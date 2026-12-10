@@ -1,0 +1,54 @@
+// Capability-scoped UDP datagrams (M7a): each capability owns one bound UDP
+// socket minted by the network stack (`silica.net.Tcp::open_udp`).
+
+/// A single capability-scoped IPv4 UDP socket.
+///
+/// Created via `silica.net.Tcp::open_udp` (which requires the `udp` scope and
+/// checks any requested local port against the caller's `listen=<port>`
+/// authority). The returned capability carries only this socket's badge and
+/// confers zero TCP or DNS authority.
+///
+/// Incoming datagrams are buffered in a small bounded per-socket queue in the
+/// network stack; excess datagrams are dropped cleanly so remote floods never
+/// exhaust memory. The `ready` notification passed to `open_udp` is signalled
+/// when a datagram arrives. Revoking or closing the socket immediately frees
+/// its port and receive queue.
+protocol silica.net.Udp version 1 {
+    /// Why a call was refused or failed.
+    enum Error : u32 {
+        /// No datagram is waiting in the receive queue: wait on `ready`.
+        would_block = 1,
+        /// Invalid peer address or port (port 0 or address 0).
+        bad_argument = 2,
+        /// The network stack has no IPv4 address yet.
+        no_address = 3,
+        /// The capability does not allow sending to that peer port.
+        not_granted = 4,
+        /// The network stack has no transmit buffer room right now.
+        no_room = 5,
+        /// Payload exceeds the maximum single-datagram size (1472 bytes).
+        too_large = 6,
+        /// This socket has already been closed.
+        closed = 7,
+    }
+
+    /// An IPv4 address and UDP port.
+    struct Endpoint {
+        /// IPv4 address, first octet highest (10.0.2.2 is 0x0A000202).
+        address: u32,
+        port: u16,
+    }
+
+    /// The local IPv4 address and port bound to this socket.
+    local_endpoint @1 () -> (endpoint: Endpoint) error Error;
+
+    /// Send one UDP datagram (at most 1472 bytes) to `peer`.
+    send_to @2 (peer: Endpoint, data: bytes) -> (sent: u32) error Error;
+
+    /// Dequeue the oldest received datagram, or `would_block` when none is
+    /// waiting.
+    recv_from @3 () -> (peer: Endpoint, data: bytes) error Error;
+
+    /// Close this socket and release its local port and receive queue.
+    close @4 () -> () error Error;
+}

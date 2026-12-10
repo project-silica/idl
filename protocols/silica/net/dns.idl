@@ -1,0 +1,56 @@
+// Capability-scoped DNS name resolution (M7a): callers resolve hostnames
+// without holding raw UDP or TCP socket authority.
+
+/// Capability-scoped IPv4 DNS resolver (`A` record lookup).
+///
+/// Obtained via `silica.net.Tcp::open_dns` (requires the `dns` scope). The
+/// returned capability allows only hostname lookup against the machine's
+/// configured or DHCP-provided DNS servers; it confers zero raw UDP or TCP
+/// authority.
+///
+/// Queries are non-blocking: `query` validates the hostname (RFC 1035 wire
+/// rules, max 253 bytes, ASCII LDH labels), allocates a bounded query slot
+/// charged to the caller, sends the UDP query, and returns `query_id`. When
+/// the answer arrives (or a bounded per-peer timeout expires), the stack
+/// signals `ready` and `poll` returns the resolved IPv4 addresses and minimum
+/// TTL. Every query slot is freed on `poll` completion, `cancel`, or caller
+/// exit.
+protocol silica.net.Dns version 1 {
+    scopes {
+        /// Issue and poll hostname lookups.
+        lookup = 0,
+    }
+
+    /// Why a lookup was refused or failed.
+    enum Error : u32 {
+        /// Hostname violates RFC 1035 label or length rules.
+        invalid_name = 1,
+        /// No DNS server is configured or known from DHCP.
+        no_server = 2,
+        /// The DNS server did not answer within the per-peer timeout.
+        timed_out = 3,
+        /// The domain does not exist (NXDOMAIN) or has no IPv4 A records.
+        not_found = 4,
+        /// The DNS server returned SERVFAIL or REFUSED.
+        server_failure = 5,
+        /// The caller or stack has reached its bounded concurrent query limit.
+        no_room = 6,
+        /// The DNS response was malformed or failed transaction-ID verification.
+        malformed = 7,
+        /// Query is still in flight: wait on `ready`.
+        would_block = 8,
+        /// No active query has that `query_id` for this caller.
+        no_such = 9,
+    }
+
+    /// Start an asynchronous IPv4 (`A`) lookup for `name`. Signals `ready`
+    /// when a result or terminal error is available via `poll`.
+    query @1 (name: string, ready: cap<Notification>) -> (query_id: u32) error Error requires lookup;
+
+    /// Collect the result of `query_id`, freeing its slot on completion or
+    /// terminal error. Returns `would_block` while still awaiting a reply.
+    poll @2 (query_id: u32) -> (addrs: array<u32>, ttl_s: u32) error Error requires lookup;
+
+    /// Cancel an in-flight query and immediately free its slot.
+    cancel @3 (query_id: u32) -> () error Error requires lookup;
+}

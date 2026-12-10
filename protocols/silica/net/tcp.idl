@@ -55,7 +55,7 @@
 /// it may listen on (`listen=<port>`), or the one peer port it may connect
 /// to (`connect=<port>`), and whether it may connect to any (`connect`). A
 /// port is the owner's to give, never the first claimant's.
-protocol silica.net.Tcp version 4 {
+protocol silica.net.Tcp version 5 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The memory is not a usable frame, or is already added
@@ -178,4 +178,16 @@ protocol silica.net.Tcp version 4 {
     /// the `observe` scope (`not_granted` otherwise). `ipv4` and `router` are
     /// 0 when no DHCP lease is held.
     inspect @10 () -> (ipv4: u32, prefix: u8, router: u32, rx_dropped: u64, active_conns: u32, time_wait_conns: u32, listeners: u32) error Error;
+
+    /// Open a capability-scoped UDP socket (`silica.net.Udp`, version 5):
+    /// requires the `udp` scope (`not_granted` otherwise). When `port` is 0
+    /// the stack allocates an ephemeral local port; when `port` is non-zero
+    /// it must match the capability's `listen=<port>` scope (`not_granted`
+    /// otherwise). Signals `ready` when a datagram arrives on the socket.
+    open_udp @11 (port: u16, ready: cap<Notification>) -> (socket: cap<Endpoint>, local_port: u16) error Error;
+
+    /// Mint a capability-scoped DNS resolver (`silica.net.Dns`, version 5):
+    /// requires the `dns` scope (`not_granted` otherwise). The returned
+    /// capability confers hostname lookup alone and zero raw socket rights.
+    open_dns @12 () -> (resolver: cap<Endpoint>) error Error;
 }
