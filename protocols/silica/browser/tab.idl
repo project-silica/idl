@@ -9,7 +9,7 @@
 /// `browser-content` rasterizes dirty regions into the lent frame and signals
 /// `wake`. Closing a tab revokes the child's Untyped in O(1), reclaiming all
 /// memory and threads immediately.
-protocol silica.browser.Tab version 1 {
+protocol silica.browser.Tab version 2 {
     /// Why a tab operation failed.
     enum Error : u32 {
         /// Tab is not attached to a pixel frame yet.
@@ -70,4 +70,36 @@ protocol silica.browser.Tab version 1 {
     /// Invoke an accessibility action (`Activate`, `Focus`, etc.) on DOM node
     /// `node_id`.
     a11y_perform @6 (node_id: u32, action: u32) -> () error Error;
+
+    /// Navigate backward in the renderer's session history.
+    go_back @7 () -> () error Error;
+
+    /// Navigate forward in the renderer's session history.
+    go_forward @8 () -> () error Error;
+
+    /// Reload the current document in the renderer.
+    reload @9 () -> () error Error;
+
+    /// Abort an in-flight navigation or subresource load.
+    stop @10 () -> () error Error;
+
+    /// Acknowledge and clear a previously reported pending download notification.
+    clear_download @11 (download_id: u32) -> () error Error;
+
+    /// Query extended renderer UI state (cursor shape ordinal matching
+    /// `silica.ui.Surface::Cursor`, native history availability, and latest
+    /// load/network error message).
+    ui_state @12 () -> (
+        cursor: u32,
+        can_go_back: bool,
+        can_go_forward: bool,
+        error_text: string,
+    ) error Error;
+
+    /// Deliver desktop clipboard UTF-8 text to the content process strictly on
+    /// user paste (`Ctrl+V` or context menu Paste).
+    clipboard_push @13 (text: string) -> () error Error;
+
+    /// Read UTF-8 text copied inside the web document strictly on user copy/cut.
+    clipboard_pull @14 () -> (text: string) error Error;
 }
