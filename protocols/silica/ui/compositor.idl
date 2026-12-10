@@ -1,0 +1,130 @@
+// Capability-scoped desktop compositor protocol.
+
+/// The desktop compositor: owns displays and input devices, composites optical
+/// glass chrome and application surfaces, renders the bottom Telemetry Rail and
+/// Command Prism, and aggregates the root accessibility tree.
+///
+/// Authority is split into three scopes: `surface` (create windows), `shell`
+/// (session/theme/telemetry/lock/capture control), and `a11y` (read/drive the
+/// root desktop accessibility tree). On `revoked`, the caller's grant was
+/// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
+/// the preserved service endpoint and recreate their surfaces.
+protocol silica.ui.Compositor version 1 {
+    scopes {
+        /// Create application surfaces (`create_surface`).
+        surface = 0,
+        /// Drive shell chrome, theme, telemetry, lock state, and frame capture.
+        shell = 1,
+        /// Inspect and invoke actions on the aggregated desktop accessibility tree.
+        a11y = 2,
+    }
+
+    /// Semantic desktop visual theme.
+    enum Theme : u32 {
+        daylight_quartz = 1,
+        dark_prism = 2,
+    }
+
+    /// Surface window role passed to `create_surface`.
+    enum SurfaceRole : u32 {
+        normal = 1,
+        dialog = 2,
+        overlay = 3,
+        login = 4,
+    }
+
+    /// Why a compositor call was refused.
+    enum Error : u32 {
+        bad_memory = 1,
+        too_many_surfaces = 2,
+        unknown_surface = 3,
+        no_display = 4,
+        unsupported = 5,
+    }
+
+    /// Geometry of one active display output.
+    struct DisplayInfo {
+        id: u32,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        refresh_mhz: u32,
+        primary: bool,
+    }
+
+    /// Live telemetry fused into the bottom Telemetry Rail tiles.
+    struct Telemetry {
+        clock_hm: string,
+        date_short: string,
+        net_label: string,
+        net_up: bool,
+        audio_pct: u32,
+        audio_muted: bool,
+        active_grants: u32,
+    }
+
+    /// One active capability grant shown in the Capability Shield popover.
+    struct CapGrantInfo {
+        grant_id: u64,
+        app_name: string,
+        scope_label: string,
+        revocable: bool,
+    }
+
+    /// Live compositor performance and idle-wakeup counters.
+    struct Stats {
+        frames_rendered: u64,
+        idle_wakeups: u64,
+        last_frame_us: u64,
+        damage_pixels: u64,
+        open_surfaces: u32,
+        theme: Theme,
+        locked: bool,
+    }
+
+    /// Create a new capability-scoped window surface.
+    /// On `cancelled`, check whether a duplicate surface was created before retrying.
+    create_surface @1 (title: string, app_id: string, role: SurfaceRole, width: u32, height: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+
+    /// Query active display outputs and current visual theme.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    displays @2 () -> (displays: array<DisplayInfo>, theme: Theme);
+
+    /// Switch the live desktop theme (`Daylight Quartz` or `Dark Prism`).
+    /// Idempotent and safe to retry after `cancelled`.
+    set_theme @3 (theme: Theme) -> () error Error requires shell;
+
+    /// Update live bottom Telemetry Rail values and Capability Shield popover entries.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_telemetry @4 (telemetry: Telemetry, grants: array<CapGrantInfo>) -> () error Error requires shell;
+
+    /// Toggle locked / login state (hides user windows behind the login surface).
+    /// Idempotent and safe to retry after `cancelled`.
+    set_locked @5 (locked: bool) -> () error Error requires shell;
+
+    /// Read compositor frame timing and zero-idle-wakeup telemetry.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    stats @6 () -> (stats: Stats);
+
+    /// Copy the current composited BGRA8888 output framebuffer into a caller-lent
+    /// writable frame (for renderer self-regression snapshots and diagnostics).
+    /// Idempotent and safe to retry after `cancelled`.
+    capture_frame @7 (output: u32, pixels: cap<Frame>) -> (width: u32, height: u32, stride: u32) error Error requires shell;
+
+    /// Open an endpoint to the root desktop accessibility tree (dock, Command Prism,
+    /// login card, and all attached application subtrees).
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    open_a11y @8 () -> (a11y: endpoint<silica.ui.A11y>) error Error requires a11y;
+
+    /// Poll pending shell actions triggered from chrome (dock launch, Command Prism,
+    /// Capability Shield revoke, Super+L lock, theme toggle) and optionally arm
+    /// `events` for future actions without polling.
+    /// Safe to retry after `peer_gone`; check state after `cancelled`.
+    poll_shell_action @9 (events: option<cap<Notification>>) -> (launch_app: string, revoke_grant_id: u64, lock_requested: bool, toggle_theme: bool) requires shell;
+
+    /// Inject a synthetic input event (`kind`: 0 key, 1 rel pointer, 2 abs pointer,
+    /// 3 button, 4 wheel) for shell automation and verification harnesses.
+    /// Not idempotent; do not blindly retry after `cancelled`.
+    inject_input @10 (kind: u32, code: u32, value_a: i32, value_b: i32) -> () error Error requires shell;
+}

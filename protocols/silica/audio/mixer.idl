@@ -1,0 +1,81 @@
+// Capability-scoped audio mixer service protocol (`audiod`).
+
+/// Capability-scoped PCM audio mixer sitting over `silica.audio.Device`
+/// (`hda` / `virtio-sound`).
+///
+/// Clients lend their own shared PCM rings (Move #3: the holder pays). `audiod`
+/// mixes active playback streams with saturating SIMD arithmetic, recovers
+/// automatically if the underlying audio driver restarts (<= 250 ms), and arms
+/// zero timers when silent (`0` idle wakeups).
+///
+/// On `revoked`, the caller's stream/mixer grant was withdrawn. On `peer_gone`,
+/// `audiod` restarted; callers reopen their playback stream on the preserved
+/// service endpoint.
+protocol silica.audio.Mixer version 1 {
+    scopes {
+        /// Open and control playback streams.
+        play = 0,
+        /// Open capture streams.
+        capture = 1,
+        /// Select hardware outputs and adjust master volume/mute.
+        control = 2,
+    }
+
+    /// Why a mixer call was refused or failed.
+    enum Error : u32 {
+        bad_memory = 1,
+        no_device = 2,
+        too_many_streams = 3,
+        unknown_stream = 4,
+        unknown_output = 5,
+        hardware = 6,
+    }
+
+    /// One discovered hardware audio output.
+    struct OutputInfo {
+        id: u32,
+        name: string,
+        sample_rate_hz: u32,
+        channels: u32,
+        active: bool,
+    }
+
+    /// Live mixer telemetry and zero-idle-wakeup counters.
+    struct MixerStats {
+        frames_mixed: u64,
+        underruns: u64,
+        active_streams: u32,
+        master_volume_pct: u32,
+        muted: bool,
+        device_restarts: u64,
+        idle_wakeups: u64,
+    }
+
+    /// Open a playback stream backed by a caller-lent shared PCM ring and wakeup
+    /// notification. Safe to retry on a fresh ring after `peer_gone`.
+    open_playback @1 (label: string, ring: cap<Frame>, events: cap<Notification>) -> (stream_id: u32, sample_rate_hz: u32, channels: u32, period_frames: u32) error Error requires play;
+
+    /// Close an open stream and release its ring mapping.
+    /// Idempotent (`unknown_stream` if already closed) and safe to retry.
+    close_stream @2 (stream_id: u32) -> () error Error requires play | capture;
+
+    /// Set per-stream volume (`0..=100`) and mute state.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_stream_volume @3 (stream_id: u32, volume_pct: u32, muted: bool) -> () error Error requires play;
+
+    /// List available hardware audio outputs and current master volume/mute.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    list_outputs @4 () -> (outputs: array<OutputInfo>, master_volume_pct: u32, muted: bool);
+
+    /// Switch the active hardware output device by `output_id`.
+    /// Idempotent and safe to retry after `cancelled`.
+    select_output @5 (output_id: u32) -> () error Error requires control;
+
+    /// Set master volume (`0..=100`) and mute state.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_master_volume @6 (volume_pct: u32, muted: bool) -> () error Error requires control;
+
+    /// Read live frame mixing, underrun, restart, and idle-wakeup counters.
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    stats @7 () -> (stats: MixerStats);
+}
