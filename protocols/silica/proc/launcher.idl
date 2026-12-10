@@ -1,79 +1,17 @@
-// Capability-scoped process spawning (M7b): replaces POSIX `fork`/`exec` with
-// explicit least-authority program instantiation and shared-memory stdio pipes.
+// Retired protocol (M7b reverted). Ordinals 1..=8 remain reserved and are never reused.
 
-/// Capability-scoped process launcher.
-///
-/// Replaces POSIX `fork`/`exec`, inherited file-descriptor tables, signals, and
-/// global PIDs. A caller holding `spawn` builds a child's exact capability
-/// environment step by step (`begin` or `begin_frame`, then `add_endpoint` /
-/// `add_frame` / `add_pipe`), then starts it (`start`). Nothing is inherited
-/// implicitly: the child receives ONLY the grants explicitly attached and its
-/// memory is bounded by `memory_bits` (capped by the launcher's policy).
-///
-/// The launcher signals `exit_ready` when the child exits or faults; `poll_exit`
-/// reports the exit status or fault flag. `kill` destroys the child in O(1) by
-/// revoking its Untyped capability, immediately reclaiming all memory and
-/// threads.
-protocol silica.proc.Launcher version 1 {
+/// Retired provisional M7b process launcher protocol.
+protocol silica.proc.Launcher version 2 {
     scopes {
-        /// Spawn, poll, and terminate child processes within the caller's budget.
         spawn = 0,
     }
 
-    /// Standard stream pipe role attached to a child process.
-    enum PipeKind : u32 {
-        /// Child reads from the shared-memory stream ring.
-        stdin = 1,
-        /// Child writes standard output to the shared-memory stream ring.
-        stdout = 2,
-        /// Child writes standard error to the shared-memory stream ring.
-        stderr = 3,
-    }
-
-    /// Why a launcher operation was refused or failed.
-    enum Error : u32 {
-        /// Unknown `builder_id` or `proc_id` for this caller.
-        no_such = 1,
-        /// Caller or launcher reached its bounded concurrent builder/child limit.
-        no_room = 2,
-        /// `memory_bits`, `slot`, `rights`, `name`, or `options` out of bounds.
-        invalid = 3,
-        /// Program ELF failed validation, read error, or spawn failed.
-        spawn_failed = 4,
-        /// Requested `memory_bits` exceeds launcher ceiling or available Untyped.
-        no_memory = 5,
-    }
-
-    /// Begin constructing a child process from a read-only `silica.fs.File`
-    /// endpoint (`program`). Signals `exit_ready` when the child terminates.
-    begin @1 (program: cap<Endpoint>, memory_bits: u8, exit_ready: cap<Notification>) -> (builder_id: u32) error Error requires spawn;
-
-    /// Attach an explicit endpoint capability at child grant offset `slot`
-    /// (`slots::FIRST_GRANT + slot`), attenuated to `rights`.
-    add_endpoint @2 (builder_id: u32, slot: u32, endpoint: cap<Endpoint>, rights: u32) -> () error Error requires spawn;
-
-    /// Attach an explicit frame capability at child grant offset `slot`,
-    /// attenuated to `rights`.
-    add_frame @3 (builder_id: u32, slot: u32, frame: cap<Frame>, rights: u32) -> () error Error requires spawn;
-
-    /// Attach a shared-memory `silica_rt::ring` byte pipe for `stdin`,
-    /// `stdout`, or `stderr` (`ring` holds the stream header + data; `readable`
-    /// and `writable` notifications wake the consumer and producer with zero
-    /// polling).
-    add_pipe @4 (builder_id: u32, kind: PipeKind, ring: cap<Frame>, readable: cap<Notification>, writable: cap<Notification>) -> () error Error requires spawn;
-
-    /// Finalize `builder_id` and start the child process with `name` and
-    /// explicit `options` (never ambient host env). Consumes `builder_id`.
-    start @5 (builder_id: u32, name: string, options: string) -> (proc_id: u32) error Error requires spawn;
-
-    /// Query whether `proc_id` has exited or faulted; reaps the record once
-    /// `exited` is true.
-    poll_exit @6 (proc_id: u32) -> (exited: bool, status: i64, faulted: bool) error Error requires spawn;
-
-    /// Begin constructing a child process from an in-memory ELF `Frame`
-    /// (`image`, `image_len` bytes). Signals `exit_ready` on termination.
-    begin_frame @7 (image: cap<Frame>, image_len: u32, memory_bits: u8, exit_ready: cap<Notification>) -> (builder_id: u32) error Error requires spawn;
-
-    /// Terminate `proc_id` immediately via O(1) `CapRevoke` on its Untyped.
-    kill @8 (proc_id: u32) -> () error Error requires spawn;
+    reserved @1;
+    reserved @2;
+    reserved @3;
+    reserved @4;
+    reserved @5;
+    reserved @6;
+    reserved @7;
+    reserved @8;
 }
