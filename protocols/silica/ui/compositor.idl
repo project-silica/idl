@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 1 {
+protocol silica.ui.Compositor version 2 {
     scopes {
         /// Create application surfaces (`create_surface`).
         surface = 0,
@@ -127,4 +127,10 @@ protocol silica.ui.Compositor version 1 {
     /// 3 button, 4 wheel) for shell automation and verification harnesses.
     /// Not idempotent; do not blindly retry after `cancelled`.
     inject_input @10 (kind: u32, code: u32, value_a: i32, value_b: i32) -> () error Error requires shell;
+
+    /// Poll pending audio control changes from the bottom Telemetry Rail audio
+    /// popover (`volume_pct`: `0..=100` or `0xFFFF_FFFF` when unchanged;
+    /// `mute_action`: `0` unchanged, `1` unmute, `2` mute).
+    /// Safe to retry after `peer_gone`.
+    poll_audio_action @11 () -> (volume_pct: u32, mute_action: u32) requires shell;
 }

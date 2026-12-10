@@ -12,7 +12,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 1 {
+protocol silica.ui.Surface version 2 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -20,6 +20,7 @@ protocol silica.ui.Surface version 1 {
         not_attached = 3,
         outside = 4,
         closed = 5,
+        denied = 6,
     }
 
     /// Window tiling / presentation state.
@@ -28,6 +29,21 @@ protocol silica.ui.Surface version 1 {
         left = 2,
         right = 3,
         maximized = 4,
+        minimized = 5,
+    }
+
+    /// Pointer cursor shape requested by a surface.
+    enum Cursor : u32 {
+        default = 1,
+        text = 2,
+        pointer = 3,
+        grab = 4,
+        grabbing = 5,
+        resize_ew = 6,
+        resize_ns = 7,
+        resize_nwse = 8,
+        resize_nesw = 9,
+        not_allowed = 10,
     }
 
     /// Rectangle in surface-local pixels.
@@ -85,4 +101,19 @@ protocol silica.ui.Surface version 1 {
     /// its widgets appear inside the root desktop accessibility tree.
     /// Idempotent and safe to retry after `cancelled`.
     set_a11y @8 (a11y: endpoint<silica.ui.A11y>) -> () error Error;
+
+    /// Set the pointer cursor shape shown while the pointer is over or captured
+    /// by this surface.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_cursor @9 (cursor: Cursor) -> () error Error;
+
+    /// Store UTF-8 text (up to 4096 bytes) in the desktop clipboard. Accepted
+    /// only while this surface has input focus (`denied` otherwise).
+    /// Idempotent and safe to retry after `cancelled`.
+    clipboard_set @10 (text: string) -> () error Error;
+
+    /// Read UTF-8 text from the desktop clipboard. Accepted only while this
+    /// surface has input focus (`denied` otherwise).
+    /// Idempotent and safe to retry after `cancelled`.
+    clipboard_get @11 () -> (text: string) error Error;
 }

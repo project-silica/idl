@@ -12,7 +12,7 @@
 /// file downloads behind the `download` scope held exclusively by trusted
 /// `browser-shell` (which writes atomically into the user's confirmed
 /// `Downloads` directory capability).
-protocol silica.browser.Net version 1 {
+protocol silica.browser.Net version 2 {
     scopes {
         /// Issue origin-scoped HTTP/HTTPS fetch requests (`browser-content`).
         fetch = 0,
@@ -87,4 +87,25 @@ protocol silica.browser.Net version 1 {
     /// Clear stored cookies and cached state for `origin` (or all origins if
     /// empty). Requires `admin` scope (`browser-shell` only).
     clear_origin @5 (origin: string) -> () error Error requires admin;
+
+    /// Start an HTTP/1.1 or HTTPS (TLS 1.3) request whose serialized headers
+    /// and request body live in a caller-lent read-only `Frame` (Move #3: the
+    /// holder pays; avoids the 8 KiB inline IPC ceiling for large POST bodies
+    /// and long header lists).
+    ///
+    /// Frame wire format: `[header_count: u32 LE]`, then `header_count` entries
+    /// of `[name_len: u32 LE][name][val_len: u32 LE][val]`, followed by
+    /// `[body_len: u32 LE][body bytes]`.
+    fetch_start_frame @6 (
+        origin: string,
+        method: string,
+        url: string,
+        payload: cap<Frame>,
+        payload_len: u32,
+        ready: cap<Notification>,
+    ) -> (req_id: u32) error Error requires fetch;
+
+    /// Query the final resolved URL after any HTTP 3xx redirects for `req_id`.
+    /// Idempotent and safe to retry after `cancelled`.
+    fetch_final_url @7 (req_id: u32) -> (final_url: string) error Error requires fetch;
 }
