@@ -1,0 +1,90 @@
+// Capability-scoped browser network broker protocol (M7b): isolates TLS 1.3,
+// DNS, per-origin cookies, and downloads from untrusted web content processes.
+
+/// Browser network and origin-partitioned storage broker (`browser-net`).
+///
+/// Untrusted `browser-content` processes hold ZERO direct `silica.net.Tcp`,
+/// `silica.net.Dns`, or `silica.fs.Directory` capabilities. They hold only a
+/// `fetch`-scoped capability to `browser-net`.
+///
+/// `browser-net` enforces origin partitioning on cookies and storage, verifies
+/// TLS 1.3 chains against its read-only `ca-certs` capability, and isolates
+/// file downloads behind the `download` scope held exclusively by trusted
+/// `browser-shell` (which writes atomically into the user's confirmed
+/// `Downloads` directory capability).
+protocol silica.browser.Net version 1 {
+    scopes {
+        /// Issue origin-scoped HTTP/HTTPS fetch requests (`browser-content`).
+        fetch = 0,
+        /// Stream confirmed download payloads (`browser-shell` only).
+        download = 1,
+        /// Clear per-origin cookies/cache (`browser-shell` only).
+        admin = 2,
+    }
+
+    /// One HTTP header name/value pair (validated free of CR/LF).
+    struct HeaderPair {
+        name: string,
+        value: string,
+    }
+
+    /// Why a browser network request failed or was refused.
+    enum Error : u32 {
+        /// Request is still in flight: wait on `ready`.
+        would_block = 1,
+        /// Invalid URL, method, origin, or header (including CRLF injection).
+        invalid = 2,
+        /// Origin policy refused cross-origin credentialed access or scheme.
+        denied = 3,
+        /// DNS lookup failed.
+        dns_failed = 4,
+        /// TCP connection failed or was refused.
+        connect_failed = 5,
+        /// TLS 1.3 handshake or certificate verification failed.
+        tls_failed = 6,
+        /// Unknown `req_id` for this caller.
+        no_such = 7,
+        /// Bounded concurrent request table full.
+        no_room = 8,
+        /// Remote server returned malformed HTTP or timed out.
+        protocol = 9,
+    }
+
+    /// Start an HTTP/1.1 or HTTPS (TLS 1.3) request scoped to `origin`.
+    /// `browser-net` automatically attaches cookies belonging ONLY to the
+    /// target origin and stores `Set-Cookie` headers strictly under that origin.
+    fetch_start @1 (
+        origin: string,
+        method: string,
+        url: string,
+        headers: array<HeaderPair>,
+        body: bytes,
+        ready: cap<Notification>,
+    ) -> (req_id: u32) error Error requires fetch;
+
+    /// Poll progress or read the next response chunk of `req_id`. When
+    /// `is_download` is true (`Content-Disposition: attachment` or binary
+    /// download), the body is held in `browser-net` for `browser-shell` to
+    /// stream via `read_download` after user confirmation.
+    fetch_poll @2 (req_id: u32) -> (
+        status: u16,
+        headers: array<HeaderPair>,
+        body_chunk: bytes,
+        done: bool,
+        tls_verified: bool,
+        is_download: bool,
+        suggested_filename: string,
+    ) error Error requires fetch;
+
+    /// Cancel an active request and free its slot immediately.
+    fetch_cancel @3 (req_id: u32) -> () error Error requires fetch;
+
+    /// Stream confirmed download bytes of `req_id` into `browser-shell`'s lent
+    /// `frame` at `offset` (`len` bytes max). Requires `download` scope
+    /// (never granted to `browser-content`).
+    read_download @4 (req_id: u32, frame: cap<Frame>, offset: u64, len: u32) -> (read: u32, done: bool) error Error requires download;
+
+    /// Clear stored cookies and cached state for `origin` (or all origins if
+    /// empty). Requires `admin` scope (`browser-shell` only).
+    clear_origin @5 (origin: string) -> () error Error requires admin;
+}

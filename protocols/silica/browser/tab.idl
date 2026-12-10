@@ -1,0 +1,73 @@
+// Capability-scoped browser tab renderer protocol (M7b): connects trusted
+// `browser-shell` to isolated per-origin `browser-content` (Servo / renderer).
+
+/// Per-origin browser content renderer (`browser-content`).
+///
+/// Trusted `browser-shell` spawns one `browser-content` process per origin/tab
+/// with ZERO filesystem, ZERO direct network, and ZERO device capabilities.
+/// `browser-shell` lends a shared pixel `Frame` and a 4 KiB `UiEvent` ring;
+/// `browser-content` rasterizes dirty regions into the lent frame and signals
+/// `wake`. Closing a tab revokes the child's Untyped in O(1), reclaiming all
+/// memory and threads immediately.
+protocol silica.browser.Tab version 1 {
+    /// Why a tab operation failed.
+    enum Error : u32 {
+        /// Tab is not attached to a pixel frame yet.
+        not_attached = 1,
+        /// Invalid dimensions, URL, or frame size.
+        invalid = 2,
+        /// Navigation or network fetch failed.
+        load_failed = 3,
+        /// Unknown accessibility node or unsupported action.
+        unknown_node = 4,
+    }
+
+    /// One accessibility node exported from the rendered web document.
+    struct TabA11yNode {
+        id: u32,
+        parent: u32,
+        role: u32,
+        name: string,
+        value: string,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        actions: u32,
+    }
+
+    /// Attach `browser-shell`'s lent pixel framebuffer, 4 KiB `UiEvent` ring,
+    /// and frame-ready notification `wake`.
+    attach @1 (pixels: cap<Frame>, width: u32, height: u32, events: cap<Frame>, wake: cap<Notification>) -> () error Error;
+
+    /// Navigate this tab to `url` (validated by `browser-shell` and fetched
+    /// strictly through `browser-content`'s `silica.browser.Net:fetch` cap).
+    navigate @2 (url: string) -> () error Error;
+
+    /// Resize the viewport using a replacement lent pixel `Frame`
+    /// (release-before-grow).
+    resize @3 (pixels: cap<Frame>, width: u32, height: u32) -> () error Error;
+
+    /// Query latest document metadata, damage rect, and optional pending
+    /// download ID triggered by navigation/link click.
+    poll_frame @4 () -> (
+        dirty: bool,
+        title: string,
+        url: string,
+        loading: bool,
+        tls_verified: bool,
+        damage_x: u32,
+        damage_y: u32,
+        damage_w: u32,
+        damage_h: u32,
+        pending_download_id: u32,
+        pending_download_name: string,
+    ) error Error;
+
+    /// Snapshot rendered DOM accessibility nodes starting at `start_index`.
+    a11y_snapshot @5 (start_index: u32) -> (nodes: array<TabA11yNode>, total: u32) error Error;
+
+    /// Invoke an accessibility action (`Activate`, `Focus`, etc.) on DOM node
+    /// `node_id`.
+    a11y_perform @6 (node_id: u32, action: u32) -> () error Error;
+}
