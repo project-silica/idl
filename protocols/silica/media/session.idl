@@ -1,0 +1,139 @@
+// Isolated zero-authority media decoding protocol (`silica-media-decoder`).
+
+/// Capability-scoped media demuxing and decoding session (`project-silica/media`).
+///
+/// The decoder process holds **only** its `silica.media.Session` server endpoint:
+/// zero filesystem, zero network, zero UI, zero audio, and zero device capabilities.
+/// All bitstream input, decoded video frames, and decoded PCM audio buffers live in
+/// caller-lent `Frame` memory (Move #3: the holder pays). Wakes travel over a
+/// caller-lent `Notification` (Move #2: zero polling, zero idle wakeups when paused).
+///
+/// On `peer_gone` or a kernel fault message on the child's fault endpoint, the
+/// caller destroys the decoder's `Untyped` (reclaiming 100% of its memory in O(1))
+/// and respawns a clean decoder without affecting the browser tab or any other peer.
+protocol silica.media.Session version 1 {
+    /// Why a media session request failed or was refused.
+    enum Error : u32 {
+        bad_memory = 1,
+        invalid_arg = 2,
+        unsupported_format = 3,
+        not_open = 4,
+        already_open = 5,
+        decode_error = 6,
+        no_memory = 7,
+    }
+
+    /// Input container format (`auto` sniffs the container header from the bitstream).
+    enum Container : u32 {
+        auto = 0,
+        mp4 = 1,
+        webm = 2,
+        ogg = 3,
+        raw_video = 4,
+        raw_audio = 5,
+    }
+
+    /// Output pixel format written into the caller-lent triple-buffered `video_pool`.
+    enum PixelFormat : u32 {
+        bgra8888 = 1,
+        nv12 = 2,
+    }
+
+    /// Discovered or configured video codec.
+    enum VideoCodec : u32 {
+        none = 0,
+        av1 = 1,
+        vp9 = 2,
+        vp8 = 3,
+        h264 = 4,
+    }
+
+    /// Discovered or configured audio codec.
+    enum AudioCodec : u32 {
+        none = 0,
+        opus = 1,
+        aac = 2,
+        vorbis = 3,
+        mp3 = 4,
+        flac = 5,
+        pcm = 6,
+    }
+
+    /// Negotiated stream parameters discovered from the container / codec headers.
+    struct StreamInfo {
+        video_codec: VideoCodec,
+        audio_codec: AudioCodec,
+        width: u32,
+        height: u32,
+        fps_num: u32,
+        fps_den: u32,
+        audio_sample_rate_hz: u32,
+        audio_channels: u32,
+        duration_us: u64,
+        pixel_format: PixelFormat,
+    }
+
+    /// Live decoding and buffering telemetry.
+    struct Status {
+        playing: bool,
+        eos: bool,
+        video_frames_decoded: u64,
+        audio_frames_decoded: u64,
+        video_pts_us: u64,
+        audio_pts_us: u64,
+        buffered_bytes: u32,
+        dropped_frames: u32,
+        decode_errors: u32,
+        info: StreamInfo,
+    }
+
+    /// Open a decoding session backed by caller-lent shared rings:
+    /// - `bitstream_ring`: SPSC ring of compressed container/elementary bytes (`>= 64 KiB`).
+    /// - `video_pool`: triple-buffered decoded video frame slots (`bgra8888` or `nv12`).
+    /// - `audio_ring`: SPSC ring of 48 kHz stereo S16LE decoded PCM frames (`>= 64 KiB`).
+    /// - `wake`: signaled by the decoder when decoded video/audio or EOS becomes available.
+    ///
+    /// Safe to retry on a fresh decoder instance after `peer_gone`.
+    open @1 (
+        container: Container,
+        pixel_format: PixelFormat,
+        max_width: u32,
+        max_height: u32,
+        bitstream_ring: cap<Frame>,
+        video_pool: cap<Frame>,
+        audio_ring: cap<Frame>,
+        wake: cap<Notification>
+    ) -> (info: StreamInfo) error Error;
+
+    /// Notify the decoder that `bytes_written` new compressed bytes were published
+    /// into `bitstream_ring` (and optionally that end-of-stream has been reached).
+    /// Returns the number of unread bytes remaining in the bitstream buffer.
+    push_data @2 (bytes_written: u32, eos: bool) -> (buffered_bytes: u32) error Error;
+
+    /// Flush codec queues and seek to the keyframe nearest `target_us` microseconds.
+    /// Idempotent and safe to retry after `cancelled`.
+    seek @3 (target_us: u64) -> (actual_us: u64) error Error;
+
+    /// Start or pause decoding. While `playing` is false, the decoder parks cleanly
+    /// with strictly zero idle wakeups.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_playing @4 (playing: bool) -> () error Error;
+
+    /// Query current playback position, decoded frame counts, and discovered stream info.
+    /// Idempotent and safe to retry after `cancelled`.
+    poll_status @5 () -> (status: Status) error Error;
+
+    /// Replace the caller-lent `video_pool` (e.g. after resolution or pixel-format change)
+    /// without restarting the demuxer or audio stream.
+    /// Idempotent and safe to retry after `cancelled`.
+    reconfigure_video @6 (
+        pixel_format: PixelFormat,
+        max_width: u32,
+        max_height: u32,
+        video_pool: cap<Frame>
+    ) -> (info: StreamInfo) error Error;
+
+    /// Close the active session and unmap all caller-lent frames.
+    /// Idempotent (`not_open` if already closed) and safe to retry.
+    close @7 () -> () error Error;
+}
