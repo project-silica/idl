@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 2 {
+protocol silica.ui.Compositor version 3 {
     scopes {
         /// Create application surfaces (`create_surface`).
         surface = 0,
@@ -70,6 +70,13 @@ protocol silica.ui.Compositor version 2 {
         app_name: string,
         scope_label: string,
         revocable: bool,
+    }
+
+    /// One installed desktop application discovered from `pkgstore`.
+    struct InstalledAppInfo {
+        app_id: string,
+        name: string,
+        version: string,
     }
 
     /// Live compositor performance and idle-wakeup counters.
@@ -133,4 +140,9 @@ protocol silica.ui.Compositor version 2 {
     /// `mute_action`: `0` unchanged, `1` unmute, `2` mute).
     /// Safe to retry after `peer_gone`.
     poll_audio_action @11 () -> (volume_pct: u32, mute_action: u32) requires shell;
+
+    /// Replace the dynamic list of installed `pkgstore` GUI applications shown
+    /// in Command Prism and the bottom Telemetry Rail Dock (bounded to 32 entries).
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    set_installed_apps @12 (apps: array<InstalledAppInfo>) -> () error Error requires shell;
 }
