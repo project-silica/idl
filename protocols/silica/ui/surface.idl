@@ -9,10 +9,16 @@
 /// client-lent shared event ring + notification (`attach_events`) with zero
 /// polling and zero idle wakeups.
 ///
+/// A client that must never show a half-drawn frame lends a second buffer
+/// (`attach_back`, version 3) and alternates: it draws into the buffer the
+/// compositor is not showing and commits it by index. Once `commit` returns,
+/// the compositor reads only the committed buffer, so the other one is the
+/// client's to draw into until it is committed again.
+///
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 2 {
+protocol silica.ui.Surface version 3 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -66,14 +72,21 @@ protocol silica.ui.Surface version 2 {
         closed: bool,
     }
 
-    /// Lend a read-only BGRA8888 pixel frame backing this surface.
+    /// Lend a read-only BGRA8888 pixel frame backing this surface (buffer `0`).
+    /// Drops any back buffer lent with `attach_back`: its geometry is gone.
     /// Idempotent and safe to retry after `cancelled`; re-call on a new surface after `peer_gone`.
     attach @1 (pixels: cap<Frame>, width: u32, height: u32, stride: u32) -> () error Error;
 
     /// Commit damaged surface rectangles and optionally request a vsync-paced
     /// `frame_done` notification when composited.
+    ///
+    /// `buffer` (version 3) names the buffer holding the frame: `0` the one
+    /// lent by `attach`, `1` the one lent by `attach_back` (`not_attached`
+    /// when there is none; `outside` for any other value). When the call
+    /// returns, the compositor reads only `buffer` until the next commit.
+    /// `damage` is relative to the frame shown before, whichever buffer held it.
     /// Idempotent and safe to retry after `cancelled`.
-    commit @2 (damage: array<Rect>, frame_done: option<cap<Notification>>) -> () error Error;
+    commit @2 (damage: array<Rect>, frame_done: option<cap<Notification>>, buffer: u32) -> () error Error;
 
     /// Update the window title and application identifier shown in chrome and dock.
     /// Idempotent and safe to retry after `cancelled`.
@@ -116,4 +129,11 @@ protocol silica.ui.Surface version 2 {
     /// surface has input focus (`denied` otherwise).
     /// Idempotent and safe to retry after `cancelled`.
     clipboard_get @11 () -> (text: string) error Error;
+
+    /// Lend a second read-only BGRA8888 frame (buffer `1`) with the geometry of
+    /// the last `attach` (`not_attached` before one; `bad_memory` when it is
+    /// smaller than `stride * height * 4` bytes). Replaces a previous back buffer;
+    /// when buffer `1` is the one shown, the new frame is shown from then on.
+    /// Idempotent and safe to retry after `cancelled`; re-call after every `attach`.
+    attach_back @12 (pixels: cap<Frame>) -> () error Error;
 }
