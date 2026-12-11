@@ -7,7 +7,7 @@
 ///
 /// On `revoked`, the caller lost its session authority. On `peer_gone`,
 /// `sessiond` restarted and restored session state; callers re-query `status`.
-protocol silica.session.Manager version 1 {
+protocol silica.session.Manager version 2 {
     scopes {
         /// Read session state and active capability grants.
         observe = 0,
@@ -86,4 +86,15 @@ protocol silica.session.Manager version 1 {
     /// Set and persist the user's preferred visual theme (`false` = Daylight Quartz,
     /// `true` = Dark Prism). Idempotent and safe to retry after `cancelled`.
     set_theme @7 (dark_theme: bool) -> () error Error requires control;
+
+    /// Report whether a local operator credential has been provisioned on sealed
+    /// storage (`configured == false` indicates first-boot account setup mode).
+    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
+    credential_status @8 () -> (configured: bool, user: string) requires observe | control;
+
+    /// Provision initial user credentials (when `configured` is false,
+    /// `current_passphrase` must be empty) or rotate the passphrase (when
+    /// `configured` is true, `current_passphrase` is verified in constant time).
+    /// Persists a salted KDF digest atomically to sealed storage.
+    set_credentials @9 (user: string, current_passphrase: string, new_passphrase: string) -> () error Error requires control;
 }
