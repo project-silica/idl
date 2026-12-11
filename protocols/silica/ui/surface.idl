@@ -18,7 +18,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 3 {
+protocol silica.ui.Surface version 4 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -99,8 +99,13 @@ protocol silica.ui.Surface version 3 {
 
     /// Lend a 4 KiB event ring frame and wakeup notification for zero-poll input
     /// and configure delivery, returning the initial `Configure` state.
+    ///
+    /// `ring_version` (version 4; `0` means `1`): highest `UiEvent` 16-byte ring
+    /// record format version the client decodes (`2` adds key repeat, UTF-8 `Text`,
+    /// high-resolution `1/120` wheel deltas, and `Configure` serial & `scale_pct`).
+    /// The reply returns the negotiated `ring_version` the compositor will write.
     /// Idempotent and safe to retry after `cancelled`.
-    attach_events @5 (ring: cap<Frame>, events: cap<Notification>) -> (configure: Configure) error Error;
+    attach_events @5 (ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (configure: Configure, ring_version: u32) error Error;
 
     /// Acknowledge receipt of a `Configure` serial.
     /// Idempotent and safe to retry after `cancelled`.
