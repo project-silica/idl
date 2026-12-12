@@ -38,8 +38,10 @@
 /// is not made (`add_log`, `program`).
 /// Channel 0 is this protocol; channel n is the n-th name `protocols`
 /// answers (from 1): `silica.system.Manager`, `silica.log.Reader`,
-/// `silica.device.Manager`, `silica.net.Tcp` and `silica.system.Slots`
-/// (a machine with installed slots), each through a capability
+/// `silica.device.Manager`, `silica.net.Tcp`, `silica.system.Slots`
+/// (a machine with installed slots) and `silica.pkg.Store` (a machine that
+/// keeps software; an owner whose line names `packages` takes signed
+/// bundles in), each through a capability
 /// the service manager minted for that owner alone from their line of the
 /// owners file (version 4; before, one capability for every owner, which
 /// the remote service held each owner to): its provider refuses what the
@@ -51,7 +53,9 @@
 /// passes the call on; `silica-remote update-system` sends a new system
 /// a piece at a time, each piece then written by a `silica.system.Slots`
 /// `write` whose frame, which no session carries, the remote service makes
-/// of what was sent).
+/// of what was sent; `silica-remote install` sends a bundle's manifest and
+/// signature, then each file the store lacks a piece at a time, for the
+/// store's `begin` and `put`, whose frames are made the same way).
 /// `silica_remote` (system/remote/proto) implements the framing, and the
 /// host's `silica-remote` is a client written on it.
 protocol silica.remote.Session version 5 {
@@ -92,7 +96,8 @@ protocol silica.remote.Session version 5 {
     /// sending (at most 3,900 bytes a call; version 2): what a session has
     /// in place of memory to lend. The remote service keeps one program
     /// for each owner, in its own memory, until that owner's `update` on
-    /// the service manager's channel, or `write` on the system's, takes it
+    /// the service manager's channel, `write` on the system's, or `begin` or
+    /// `put` on the package store's takes it
     /// (whatever its answer), the
     /// owner starts another at byte 0, or the owner's last session ends.
     /// The service manager holds none of it before the `update`.
