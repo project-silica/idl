@@ -74,6 +74,13 @@ protocol silica.ui.Surface version 4 {
 
     /// Lend a read-only BGRA8888 pixel frame backing this surface (buffer `0`).
     /// Drops any back buffer lent with `attach_back`: its geometry is gone.
+    ///
+    /// The compositor decides the size: `width` and `height` must equal the
+    /// size of the `Configure` last acknowledged with `ack_configure` (for a
+    /// client on ring format v1, which carries no serials, the latest
+    /// configure), else `invalid_size` and the buffers already lent stay in
+    /// place. A window is never shown, or hit by input, outside what its
+    /// buffer draws.
     /// Idempotent and safe to retry after `cancelled`; re-call on a new surface after `peer_gone`.
     attach @1 (pixels: cap<Frame>, width: u32, height: u32, stride: u32) -> () error Error;
 
@@ -107,7 +114,9 @@ protocol silica.ui.Surface version 4 {
     /// Idempotent and safe to retry after `cancelled`.
     attach_events @5 (ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (configure: Configure, ring_version: u32) error Error;
 
-    /// Acknowledge receipt of a `Configure` serial.
+    /// Accept the `Configure` with `serial`: its size is the one the next
+    /// `attach` must use. `outside` for a serial never sent, or older than
+    /// one already acknowledged.
     /// Idempotent and safe to retry after `cancelled`.
     ack_configure @6 (serial: u64) -> () error Error;
 
@@ -125,7 +134,8 @@ protocol silica.ui.Surface version 4 {
     /// Idempotent and safe to retry after `cancelled`.
     set_cursor @9 (cursor: Cursor) -> () error Error;
 
-    /// Store UTF-8 text (up to 4096 bytes) in the desktop clipboard. Accepted
+    /// Store UTF-8 text in the desktop clipboard: up to 4096 bytes, longer
+    /// text is refused whole (`invalid_size`), never cut. Accepted
     /// only while this surface has input focus (`denied` otherwise).
     /// Idempotent and safe to retry after `cancelled`.
     clipboard_set @10 (text: string) -> () error Error;

@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 3 {
+protocol silica.ui.Compositor version 4 {
     scopes {
         /// Create application surfaces (`create_surface`).
         surface = 0,
@@ -91,8 +91,14 @@ protocol silica.ui.Compositor version 3 {
     }
 
     /// Create a new capability-scoped window surface.
+    ///
+    /// `width` and `height` are the size asked for; the compositor's
+    /// `Configure` decides. `min_width` and `min_height` (version 4; `0` for
+    /// none) are the smallest size the application lays out in: interactive
+    /// resizing of a floating window stops there. Maximized and tiled sizes
+    /// follow the screen and may be smaller on a small one.
     /// On `cancelled`, check whether a duplicate surface was created before retrying.
-    create_surface @1 (title: string, app_id: string, role: SurfaceRole, width: u32, height: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+    create_surface @1 (title: string, app_id: string, role: SurfaceRole, width: u32, height: u32, min_width: u32, min_height: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
 
     /// Query active display outputs and current visual theme.
     /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
