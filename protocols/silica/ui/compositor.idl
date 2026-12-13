@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 4 {
+protocol silica.ui.Compositor version 5 {
     scopes {
         /// Create application surfaces (`create_surface`).
         surface = 0,
@@ -151,4 +151,20 @@ protocol silica.ui.Compositor version 4 {
     /// in Command Prism and the bottom Telemetry Rail Dock (bounded to 32 entries).
     /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     set_installed_apps @12 (apps: array<InstalledAppInfo>) -> () error Error requires shell;
+
+    /// How much of the desktop is not settled (version 5): the windows, other
+    /// than minimized ones, that have not presented a frame drawn for their
+    /// latest `Configure` or whose frame is not composited yet, plus one while
+    /// a compositor animation runs. `0` means the screen shows the current
+    /// state of every window.
+    /// Idempotent and safe to retry.
+    settled @13 () -> (unsettled: u32) requires shell;
+
+    /// Signal `note` once, as soon as `settled` would answer `0` (at once if
+    /// it already does) (version 5). One waiter per caller: a new watch
+    /// replaces the caller's previous one. Waiting costs the compositor no
+    /// timer: it signals from the composite that settles the last window.
+    /// `bad_memory` when `note` is not a notification the compositor may signal.
+    /// Idempotent and safe to retry after `cancelled`.
+    watch_settled @14 (note: cap<Notification>) -> () error Error requires shell;
 }
