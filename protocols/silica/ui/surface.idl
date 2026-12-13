@@ -5,20 +5,20 @@
 ///
 /// Pixel buffers live in the client's memory (Move #3: the holder pays): the
 /// client lends a `Frame` read-only via `attach`, draws damaged rectangles into
-/// it, and calls `commit`. Input and configure events arrive through a
+/// it, and calls `present`. Input and configure events arrive through a
 /// client-lent shared event ring + notification (`attach_events`) with zero
 /// polling and zero idle wakeups.
 ///
 /// A client that must never show a half-drawn frame lends a second buffer
 /// (`attach_back`, version 3) and alternates: it draws into the buffer the
-/// compositor is not showing and commits it by index. Once `commit` returns,
-/// the compositor reads only the committed buffer, so the other one is the
-/// client's to draw into until it is committed again.
+/// compositor is not showing and presents it by index. Once `present` returns,
+/// the compositor reads only the presented buffer, so the other one is the
+/// client's to draw into until it is presented again.
 ///
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 4 {
+protocol silica.ui.Surface version 5 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -76,24 +76,15 @@ protocol silica.ui.Surface version 4 {
     /// Drops any back buffer lent with `attach_back`: its geometry is gone.
     ///
     /// The compositor decides the size: `width` and `height` must equal the
-    /// size of the `Configure` last acknowledged with `ack_configure` (for a
-    /// client on ring format v1, which carries no serials, the latest
-    /// configure), else `invalid_size` and the buffers already lent stay in
-    /// place. A window is never shown, or hit by input, outside what its
-    /// buffer draws.
+    /// size of the `Configure` last acknowledged with `ack_configure`, else
+    /// `invalid_size` and the buffers already lent stay in place.
+    /// A window is never shown, or hit by input, outside what its buffer draws.
     /// Idempotent and safe to retry after `cancelled`; re-call on a new surface after `peer_gone`.
     attach @1 (pixels: cap<Frame>, width: u32, height: u32, stride: u32) -> () error Error;
 
-    /// Commit damaged surface rectangles and optionally request a vsync-paced
-    /// `frame_done` notification when composited.
-    ///
-    /// `buffer` (version 3) names the buffer holding the frame: `0` the one
-    /// lent by `attach`, `1` the one lent by `attach_back` (`not_attached`
-    /// when there is none; `outside` for any other value). When the call
-    /// returns, the compositor reads only `buffer` until the next commit.
-    /// `damage` is relative to the frame shown before, whichever buffer held it.
-    /// Idempotent and safe to retry after `cancelled`.
-    commit @2 (damage: array<Rect>, frame_done: option<cap<Notification>>, buffer: u32) -> () error Error;
+    /// Retired in version 5 for `present`, which also says which state the
+    /// frame was drawn for.
+    reserved @2;
 
     /// Update the window title and application identifier shown in chrome and dock.
     /// Idempotent and safe to retry after `cancelled`.
@@ -107,10 +98,11 @@ protocol silica.ui.Surface version 4 {
     /// Lend a 4 KiB event ring frame and wakeup notification for zero-poll input
     /// and configure delivery, returning the initial `Configure` state.
     ///
-    /// `ring_version` (version 4; `0` means `1`): highest `UiEvent` 16-byte ring
-    /// record format version the client decodes (`2` adds key repeat, UTF-8 `Text`,
-    /// high-resolution `1/120` wheel deltas, and `Configure` serial & `scale_pct`).
-    /// The reply returns the negotiated `ring_version` the compositor will write.
+    /// `ring_version` (version 4): the 16-byte ring record format the client
+    /// decodes. Version 5 accepts only format `3`, where every `Configure`
+    /// carries its serial and scale and also carries focus and theme (there
+    /// are no separate focus or theme records); any other value is
+    /// `outside`. The reply returns the format the compositor will write.
     /// Idempotent and safe to retry after `cancelled`.
     attach_events @5 (ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (configure: Configure, ring_version: u32) error Error;
 
@@ -151,4 +143,22 @@ protocol silica.ui.Surface version 4 {
     /// when buffer `1` is the one shown, the new frame is shown from then on.
     /// Idempotent and safe to retry after `cancelled`; re-call after every `attach`.
     attach_back @12 (pixels: cap<Frame>) -> () error Error;
+
+    /// Show the frame in `buffer`, drawn for the `Configure` with serial
+    /// `drawn_for` (version 5; replaces `commit`), and optionally signal
+    /// `frame_done` when it has been composited.
+    ///
+    /// `buffer` names the buffer holding the frame: `0` the one lent by
+    /// `attach`, `1` the one lent by `attach_back` (`not_attached` when there
+    /// is none; `outside` for any other value). When the call returns, the
+    /// compositor reads only `buffer` until the next `present`. `damage` is
+    /// relative to the frame shown before, whichever buffer held it.
+    ///
+    /// `drawn_for` is the serial of the latest `Configure` the client applied
+    /// before drawing: every change of size, focus, theme, tile or scale
+    /// sends a new one, so the compositor knows whether what it shows
+    /// reflects the window's current state (`silica.ui.Compositor.settled`).
+    /// `outside` for a serial never sent to this surface.
+    /// Idempotent and safe to retry after `cancelled`.
+    present @13 (damage: array<Rect>, frame_done: option<cap<Notification>>, buffer: u32, drawn_for: u64) -> () error Error;
 }
