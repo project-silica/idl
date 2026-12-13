@@ -27,7 +27,7 @@
 /// `remove` takes a bundle out: its root and every directory under it name
 /// nothing from then on. `collect` then frees the files no bundle is left
 /// to name (a file still open is its holder's until then).
-protocol silica.pkg.Store version 1 {
+protocol silica.pkg.Store version 2 {
     scopes {
         /// `list`, `open` and `verify`.
         read = 0,
@@ -57,6 +57,8 @@ protocol silica.pkg.Store version 1 {
         io = 7,
         /// A file of the bundle is not what its manifest names (`verify`).
         corrupt = 8,
+        /// A system bundle from the signed boot archive cannot be removed.
+        protected = 9,
     }
 
     /// A bundle.
@@ -102,4 +104,9 @@ protocol silica.pkg.Store version 1 {
 
     /// Free the files no bundle names: how many, and their bytes.
     collect @9 () -> (files: u32, bytes: u64) error Error requires remove;
+
+    /// Whether bundle `id` was verified under the machine's signed boot-archive
+    /// system keys (`system.keys`) rather than user package keys (`pkg.keys`).
+    /// Only `system == true` bundles may hold system-scoped capabilities.
+    trust @10 (id: bytes) -> (system: bool) error Error requires read;
 }

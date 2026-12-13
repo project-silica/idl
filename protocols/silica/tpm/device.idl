@@ -6,7 +6,7 @@
 /// The driver runs in an isolated address space (`ASPACE_ISOLATED`) and speaks
 /// TPM 2.0 CRB or TIS MMIO to the hardware. Callers only exercise operations
 /// permitted by their capability's scopes (`read`, `extend`, `seal`, `random`).
-protocol silica.tpm.Device version 2 {
+protocol silica.tpm.Device version 3 {
     scopes {
         /// Read device info, PCR values, and attestation quotes.
         read = 0,
@@ -28,6 +28,10 @@ protocol silica.tpm.Device version 2 {
         policy_mismatch = 3,
         /// The TPM is busy or temporarily unable to complete the command.
         busy = 4,
+        /// Password/auth verification failed (`TPM_RC_AUTH_FAIL`; hardware DA counter incremented).
+        auth_failed = 5,
+        /// The TPM dictionary-attack lockout is active (`TPM_RC_LOCKOUT`).
+        lockout = 6,
     }
 
     /// Static identity and interface details reported by the TPM.
@@ -76,4 +80,15 @@ protocol silica.tpm.Device version 2 {
     /// endorsement seed and signs only what the TPM itself states, so a
     /// verifier that knows it knows a quote came from this TPM (version 2).
     attestation_key @8 () -> (point: bytes) error Error requires read;
+
+    /// Seal `secret` (1..=128 bytes) under `auth` (1..=32 bytes) with TPM
+    /// dictionary-attack protection enabled (no `NO_DA`). Only this TPM
+    /// unseals `blob` with the matching `auth`; wrong guesses increment the
+    /// TPM's hardware DA counter until the TPM enforces lockout (version 3).
+    seal_auth @9 (auth: bytes, secret: bytes) -> (blob: bytes) error Error requires seal;
+
+    /// Unseal a `blob` produced by `seal_auth` using `auth`. Returns
+    /// `auth_failed` on wrong `auth` (incrementing the TPM DA counter) and
+    /// `lockout` when the TPM's dictionary-attack lockout is active (version 3).
+    unseal_auth @10 (blob: bytes, auth: bytes) -> (secret: bytes) error Error requires seal;
 }

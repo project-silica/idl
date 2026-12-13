@@ -6,8 +6,9 @@
 /// Pixel buffers live in the client's memory (Move #3: the holder pays): the
 /// client lends a `Frame` read-only via `attach`, draws damaged rectangles into
 /// it, and calls `present`. Input and configure events arrive through a
-/// client-lent shared event ring + notification (`attach_events`) with zero
-/// polling and zero idle wakeups.
+/// client-lent shared event ring + notification, lent when the window is
+/// created (`silica.ui.Compositor::create_window`), with zero polling and
+/// zero idle wakeups.
 ///
 /// A client that must never show a half-drawn frame lends a second buffer
 /// (`attach_back`, version 3) and alternates: it draws into the buffer the
@@ -17,8 +18,8 @@
 ///
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
-/// `silica.ui.Compositor::create_surface`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 5 {
+/// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
+protocol silica.ui.Surface version 6 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -60,18 +61,6 @@ protocol silica.ui.Surface version 5 {
         height: u32,
     }
 
-    /// Latest geometry, focus, and theme state assigned by the compositor.
-    struct Configure {
-        serial: u64,
-        width: u32,
-        height: u32,
-        scale_pct: u32,
-        focused: bool,
-        dark_theme: bool,
-        tile: Tile,
-        closed: bool,
-    }
-
     /// Lend a read-only BGRA8888 pixel frame backing this surface (buffer `0`).
     /// Drops any back buffer lent with `attach_back`: its geometry is gone.
     ///
@@ -86,25 +75,21 @@ protocol silica.ui.Surface version 5 {
     /// frame was drawn for.
     reserved @2;
 
-    /// Update the window title and application identifier shown in chrome and dock.
-    /// Idempotent and safe to retry after `cancelled`.
-    set_title @3 (title: string, app_id: string) -> () error Error;
+    /// Retired in version 6 for `set_window_title`: an application no longer
+    /// names its own identity; the compositor knows it from the capability
+    /// the window was created through (`silica.ui.Compositor::app_grant`).
+    reserved @3;
 
     /// Declare bounded surface-local rectangles that receive optical glass backdrop
     /// blur (e.g. window header strips). Empty array disables glass for the surface.
     /// Idempotent and safe to retry after `cancelled`.
     set_glass_regions @4 (regions: array<Rect>) -> () error Error;
 
-    /// Lend a 4 KiB event ring frame and wakeup notification for zero-poll input
-    /// and configure delivery, returning the initial `Configure` state.
-    ///
-    /// `ring_version` (version 4): the 16-byte ring record format the client
-    /// decodes. Version 5 accepts only format `3`, where every `Configure`
-    /// carries its serial and scale and also carries focus and theme (there
-    /// are no separate focus or theme records); any other value is
-    /// `outside`. The reply returns the format the compositor will write.
-    /// Idempotent and safe to retry after `cancelled`.
-    attach_events @5 (ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (configure: Configure, ring_version: u32) error Error;
+    /// Retired in version 6: the event ring and its notification are lent
+    /// when the window is created (`silica.ui.Compositor::create_window`), so
+    /// no window exists that the compositor cannot tell the state of, or learn
+    /// the end of its client from.
+    reserved @5;
 
     /// Accept the `Configure` with `serial`: its size is the one the next
     /// `attach` must use. `outside` for a serial never sent, or older than
@@ -161,4 +146,11 @@ protocol silica.ui.Surface version 5 {
     /// `outside` for a serial never sent to this surface.
     /// Idempotent and safe to retry after `cancelled`.
     present @13 (damage: array<Rect>, frame_done: option<cap<Notification>>, buffer: u32, drawn_for: u64) -> () error Error;
+
+    /// Set the window title shown in its title bar, the Dock and the app
+    /// switcher (version 6). The application the window belongs to is not the
+    /// caller's to say: it is the one its `Compositor` capability was granted
+    /// for.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_window_title @14 (title: string) -> () error Error;
 }

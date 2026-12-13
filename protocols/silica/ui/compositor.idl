@@ -9,9 +9,11 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 5 {
+protocol silica.ui.Compositor version 6 {
     scopes {
-        /// Create application surfaces (`create_surface`).
+        /// Create windows (`create_window`). An application holds it only
+        /// through a capability minted by `app_grant`, which names the
+        /// application its windows belong to.
         surface = 0,
         /// Drive shell chrome, theme, telemetry, lock state, and frame capture.
         shell = 1,
@@ -25,7 +27,7 @@ protocol silica.ui.Compositor version 5 {
         dark_prism = 2,
     }
 
-    /// Surface window role passed to `create_surface`.
+    /// Window role passed to `create_window`.
     enum SurfaceRole : u32 {
         normal = 1,
         dialog = 2,
@@ -40,6 +42,16 @@ protocol silica.ui.Compositor version 5 {
         unknown_surface = 3,
         no_display = 4,
         unsupported = 5,
+        /// `create_window` from a capability that names no application and
+        /// is not the shell's (version 6).
+        no_identity = 6,
+        /// `app_grant` for a name that is not an application identifier:
+        /// 1 to 32 bytes of `a-z`, `0-9` and `-`, not starting or ending
+        /// with `-`, as in a package manifest (version 6).
+        bad_app_id = 7,
+        /// `app_grant` for one more application than the compositor holds
+        /// identities for (version 6).
+        too_many_apps = 8,
     }
 
     /// Geometry of one active display output.
@@ -90,15 +102,10 @@ protocol silica.ui.Compositor version 5 {
         locked: bool,
     }
 
-    /// Create a new capability-scoped window surface.
-    ///
-    /// `width` and `height` are the size asked for; the compositor's
-    /// `Configure` decides. `min_width` and `min_height` (version 4; `0` for
-    /// none) are the smallest size the application lays out in: interactive
-    /// resizing of a floating window stops there. Maximized and tiled sizes
-    /// follow the screen and may be smaller on a small one.
-    /// On `cancelled`, check whether a duplicate surface was created before retrying.
-    create_surface @1 (title: string, app_id: string, role: SurfaceRole, width: u32, height: u32, min_width: u32, min_height: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+    /// Retired in version 6 for `create_window`: the caller no longer names
+    /// the application a window belongs to, and lends the window's event ring
+    /// when the window is created.
+    reserved @1;
 
     /// Query active display outputs and current visual theme.
     /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
@@ -167,4 +174,39 @@ protocol silica.ui.Compositor version 5 {
     /// `bad_memory` when `note` is not a notification the compositor may signal.
     /// Idempotent and safe to retry after `cancelled`.
     watch_settled @14 (note: cap<Notification>) -> () error Error requires shell;
+
+    /// Create a window (version 6). It belongs to the application the
+    /// caller's capability was minted for by `app_grant`; a capability that
+    /// names no application creates windows only for the shell (`login` and
+    /// `overlay` surfaces), and is `no_identity` otherwise.
+    ///
+    /// `ring` (a writable frame of at least 4 KiB) and `events` are the event
+    /// ring and wakeup notification of `silica.ui.Surface`, in record format
+    /// `ring_version` (`3`; any other is `unsupported`). The window's first
+    /// `Configure` is in the ring before the reply. When the client lets go
+    /// of either, its window goes at once.
+    ///
+    /// `width` and `height` are the size asked for; the compositor's
+    /// `Configure` decides. `min_width` and `min_height` (`0` for none) are
+    /// the smallest size the application lays out in: interactive resizing
+    /// of a floating window stops there. Maximized and tiled sizes follow the
+    /// screen and may be smaller on a small one.
+    /// `bad_memory` when `ring` or `events` is not what it must be.
+    /// On `cancelled`, check whether a duplicate window was created before retrying.
+    create_window @15 (title: string, role: SurfaceRole, width: u32, height: u32, min_width: u32, min_height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+
+    /// Mint a capability through which an application creates its windows
+    /// (version 6). Its holder may call `create_window` (and the calls that
+    /// need no scope), and every window it creates belongs to `app_id`: the
+    /// Dock, the app switcher and accessibility identify the window by it,
+    /// whatever the application calls itself. The same `app_id` always
+    /// names the same application, across compositor restarts too;
+    /// revoking a derived capability ends that holder's access, not the
+    /// application's identity. `too_many_apps` when no more identities fit
+    /// the compositor's kept page (over a hundred, however long);
+    /// `unsupported` when the compositor has no kept page to promise that in.
+    /// Guarantee: no application can create a window that the desktop
+    /// shows as another's.
+    /// Idempotent and safe to retry after `cancelled`.
+    app_grant @16 (app_id: string) -> (compositor: endpoint<silica.ui.Compositor>) error Error requires shell;
 }
