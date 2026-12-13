@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 6 {
+protocol silica.ui.Surface version 7 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -37,6 +37,28 @@ protocol silica.ui.Surface version 6 {
         right = 3,
         maximized = 4,
         minimized = 5,
+        /// Fullscreen output presentation with zero corner radius (version 7).
+        fullscreen = 6,
+    }
+
+    /// Optical glass material role for a client-declared [`MaterialRegion`] (version 7).
+    enum MaterialKind : u32 {
+        window_sidebar = 1,
+        toolbar = 2,
+        panel = 3,
+        popover = 4,
+        dock = 5,
+        hud = 6,
+    }
+
+    /// Surface-local glass backdrop region rendered by the compositor material service (version 7).
+    struct MaterialRegion {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        radius: u32,
+        kind: MaterialKind,
     }
 
     /// Pointer cursor shape requested by a surface.
@@ -80,10 +102,9 @@ protocol silica.ui.Surface version 6 {
     /// the window was created through (`silica.ui.Compositor::app_grant`).
     reserved @3;
 
-    /// Declare bounded surface-local rectangles that receive optical glass backdrop
-    /// blur (e.g. window header strips). Empty array disables glass for the surface.
-    /// Idempotent and safe to retry after `cancelled`.
-    set_glass_regions @4 (regions: array<Rect>) -> () error Error;
+    /// Retired in version 7 for `set_regions`, which carries drag, control, and
+    /// typed material regions as one coherent geometry declaration.
+    reserved @4;
 
     /// Retired in version 6: the event ring and its notification are lent
     /// when the window is created (`silica.ui.Compositor::create_window`), so
@@ -101,10 +122,9 @@ protocol silica.ui.Surface version 6 {
     /// Safe to retry for tiling; `close = true` is terminal once processed.
     request_action @7 (tile: Tile, close: bool) -> () error Error;
 
-    /// Register this surface's accessibility tree provider with the compositor so
-    /// its widgets appear inside the root desktop accessibility tree.
-    /// Idempotent and safe to retry after `cancelled`.
-    set_a11y @8 (a11y: endpoint<silica.ui.A11y>) -> () error Error;
+    /// Retired in version 7 for `set_a11y_tree`: clients push serialized trees
+    /// in a lent frame so the compositor never makes blocking calls into clients.
+    reserved @8;
 
     /// Set the pointer cursor shape shown while the pointer is over or captured
     /// by this surface.
@@ -153,4 +173,24 @@ protocol silica.ui.Surface version 6 {
     /// for.
     /// Idempotent and safe to retry after `cancelled`.
     set_window_title @14 (title: string) -> () error Error;
+
+    /// Declare bounded surface-local geometry regions (version 7; replaces
+    /// `set_glass_regions`):
+    /// - `drag`: regions where primary-button drag moves the window (unless
+    ///   inside `controls`).
+    /// - `controls`: client-owned header controls (compositor routes pointer
+    ///   input straight to the client instead of starting a window drag).
+    /// - `material`: typed glass backdrop regions rendered by the compositor's
+    ///   linear-light material service under the client's translucent pixels.
+    ///
+    /// Idempotent and safe to retry after `cancelled`.
+    set_regions @15 (drag: array<Rect>, controls: array<Rect>, material: array<MaterialRegion>) -> () error Error;
+
+    /// Push this surface's serialized accessibility tree in a read-only lent
+    /// `Frame` (`len` bytes, monotonically increasing `generation`) (version 7;
+    /// replaces `set_a11y`). Guarantee: the compositor never makes blocking IPC
+    /// calls into clients; `A11y::perform` is delivered asynchronously as an
+    /// edge event in the surface's event ring.
+    /// Idempotent and safe to retry after `cancelled`.
+    set_a11y_tree @16 (tree: cap<Frame>, len: u32, generation: u64) -> () error Error;
 }
