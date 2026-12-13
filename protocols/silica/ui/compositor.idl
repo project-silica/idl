@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 6 {
+protocol silica.ui.Compositor version 7 {
     scopes {
         /// Create windows (`create_window`). An application holds it only
         /// through a capability minted by `app_grant`, which names the
@@ -27,12 +27,25 @@ protocol silica.ui.Compositor version 6 {
         dark_prism = 2,
     }
 
-    /// Window role passed to `create_window`.
+    /// Window role passed to `create_window`, `create_panel`, or `create_popup`.
     enum SurfaceRole : u32 {
         normal = 1,
         dialog = 2,
         overlay = 3,
         login = 4,
+        /// Shell-only anchored panel reserving an exclusive zone (version 7).
+        panel = 5,
+        /// Parent-anchored popup with explicit dismiss grab (version 7).
+        popup = 6,
+    }
+
+    /// Screen edge to which a `panel` surface anchors (version 7).
+    enum Anchor : u32 {
+        none = 0,
+        top = 1,
+        bottom = 2,
+        left = 3,
+        right = 4,
     }
 
     /// Why a compositor call was refused.
@@ -209,4 +222,18 @@ protocol silica.ui.Compositor version 6 {
     /// shows as another's.
     /// Idempotent and safe to retry after `cancelled`.
     app_grant @16 (app_id: string) -> (compositor: endpoint<silica.ui.Compositor>) error Error requires shell;
+
+    /// Create an anchored shell `panel` surface reserving `exclusive_zone`
+    /// logical pixels along `anchor` (version 7). Shell-only: work areas of
+    /// normal windows shrink by the exclusive zone.
+    create_panel @17 (anchor: Anchor, exclusive_zone: u32, width: u32, height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires shell;
+
+    /// Create a parent-anchored `popup` surface at `(anchor_x, anchor_y)` in
+    /// `parent_surface_id`'s local coordinates with an explicit dismiss grab
+    /// (outside click or Escape dismisses; parent death dismisses) (version 7).
+    create_popup @18 (parent_surface_id: u32, anchor_x: i32, anchor_y: i32, width: u32, height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+
+    /// Set the system accent color token index (`0..=7`) propagated via every
+    /// surface's level-triggered state slot (version 7).
+    set_accent @19 (accent: u32) -> () error Error requires shell;
 }
