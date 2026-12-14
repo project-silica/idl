@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 7 {
+protocol silica.ui.Surface version 8 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -193,4 +193,24 @@ protocol silica.ui.Surface version 7 {
     /// edge event in the surface's event ring.
     /// Idempotent and safe to retry after `cancelled`.
     set_a11y_tree @16 (tree: cap<Frame>, len: u32, generation: u64) -> () error Error;
+
+    /// Offer typed clipboard data backed by a caller-lent read-only `Frame` (`len` bytes)
+    /// advertising one or more MIME types (e.g. `text/plain`, `text/uri-list`, `image/png`).
+    /// Accepted only while this surface has input focus (`denied` otherwise) (version 8).
+    clipboard_offer @17 (mime_types: array<string>, payload: cap<Frame>, len: u32) -> () error Error;
+
+    /// Query the MIME types currently offered by the focus-gated desktop clipboard (version 8).
+    clipboard_types @18 () -> (mime_types: array<string>) error Error;
+
+    /// Read the current clipboard payload for `mime_type` into a caller-lent writable `Frame`
+    /// (Move 3: the reader pays for the receive buffer). Focus-gated (`denied` otherwise) (version 8).
+    clipboard_read @19 (mime_type: string, dst: cap<Frame>) -> (len: u32) error Error;
+
+    /// Start a drag-and-drop session carrying typed data in `payload` (`len` bytes) while
+    /// this surface holds an active primary pointer grab (`denied` otherwise) (version 8).
+    start_drag @20 (mime_types: array<string>, payload: cap<Frame>, len: u32) -> () error Error;
+
+    /// Publish IME text-input cursor anchor and surrounding context for composed input
+    /// (preedit/commit events arrive on the event ring) (version 8).
+    set_text_input @21 (enabled: bool, cursor_x: i32, cursor_y: i32, cursor_h: u32, surrounding: string) -> () error Error;
 }

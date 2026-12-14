@@ -27,7 +27,7 @@
 /// `remove` takes a bundle out: its root and every directory under it name
 /// nothing from then on. `collect` then frees the files no bundle is left
 /// to name (a file still open is its holder's until then).
-protocol silica.pkg.Store version 2 {
+protocol silica.pkg.Store version 3 {
     scopes {
         /// `list`, `open` and `verify`.
         read = 0,
@@ -109,4 +109,9 @@ protocol silica.pkg.Store version 2 {
     /// system keys (`system.keys`) rather than user package keys (`pkg.keys`).
     /// Only `system == true` bundles may hold system-scoped capabilities.
     trust @10 (id: bytes) -> (system: bool) error Error requires read;
+
+    /// Register `note` to be signaled whenever a bundle is committed or removed
+    /// so `sessiond` and the desktop shell refresh installed apps without polling (version 3).
+    /// Replaces any prior watch for the caller. Idempotent and safe to retry.
+    watch @11 (note: cap<Notification>) -> () error Error requires read;
 }

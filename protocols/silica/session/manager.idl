@@ -7,12 +7,14 @@
 ///
 /// On `revoked`, the caller lost its session authority. On `peer_gone`,
 /// `sessiond` restarted and restored session state; callers re-query `status`.
-protocol silica.session.Manager version 2 {
+protocol silica.session.Manager version 3 {
     scopes {
-        /// Read session state and active capability grants.
+        /// Read session state, preferences, installed apps, and active capability grants.
         observe = 0,
-        /// Authenticate, lock, launch apps, change theme, and revoke grants.
+        /// Authenticate, lock, power, change preferences, launch/force-quit apps, and revoke grants.
         control = 1,
+        /// Launch installed apps or open documents through their declared handlers without session control (version 3).
+        launch = 2,
     }
 
     /// Lifecycle state of the desktop session.
@@ -59,6 +61,64 @@ protocol silica.session.Manager version 2 {
         apps: array<AppInfo>,
     }
 
+    /// Session power / lifecycle action requested through `power` (version 3).
+    enum PowerAction : u32 {
+        lock = 1,
+        log_out = 2,
+        restart = 3,
+        shut_down = 4,
+    }
+
+    /// Typed user desktop preferences persisted atomically by `sessiond` (version 3).
+    struct Preferences {
+        dark_theme: bool,
+        accent: u8,
+        wallpaper: string,
+        dock_pins: array<string>,
+        dock_size: u32,
+        dock_magnify: bool,
+        dock_autohide: bool,
+        scale_pct: u32,
+        timezone: string,
+        locale: string,
+        keyboard_layout: string,
+        key_repeat_delay_ms: u32,
+        key_repeat_rate_hz: u32,
+        pointer_speed: u32,
+        natural_scroll: bool,
+        reduce_transparency: bool,
+        reduce_motion: bool,
+        increase_contrast: bool,
+        text_scale_pct: u32,
+        dnd: bool,
+    }
+
+    /// Rich metadata for one installed desktop application from `AppManifest` v2 (version 3).
+    struct AppEntry {
+        app_id: string,
+        name: string,
+        description: string,
+        version: string,
+        icon_path: string,
+        categories: array<string>,
+        handles: array<string>,
+        single_instance: bool,
+        default_width: u32,
+        default_height: u32,
+        running: bool,
+        restarts: u32,
+    }
+
+    /// Persisted floating/tiled geometry for one application across compositor restarts (version 3).
+    struct WindowGeometry {
+        app_id: string,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        tile: u32,
+    }
+
     /// Query current session state, active theme, and running desktop apps.
     /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     status @1 () -> (status: SessionStatus) requires observe | control;
@@ -97,4 +157,50 @@ protocol silica.session.Manager version 2 {
     /// `configured` is true, `current_passphrase` is verified in constant time).
     /// Persists a salted KDF digest atomically to sealed storage.
     set_credentials @9 (user: string, current_passphrase: string, new_passphrase: string) -> () error Error requires control;
+
+    /// Read the user's current typed desktop preferences (version 3).
+    /// Idempotent and safe to retry.
+    get_preferences @10 () -> (prefs: Preferences) requires observe | control;
+
+    /// Replace and atomically persist desktop preferences, notifying watchers and
+    /// propagating theme/accent/scale/layout to the compositor (version 3).
+    /// Idempotent and safe to retry.
+    set_preferences @11 (prefs: Preferences) -> () error Error requires control;
+
+    /// Register `note` to be signaled whenever desktop preferences change (version 3).
+    /// Zero polling; idempotent and safe to retry.
+    watch_preferences @12 (note: cap<Notification>) -> () error Error requires observe | control;
+
+    /// Execute a session/machine power action (`lock`, `log_out`, `restart`, `shut_down`)
+    /// via `silica.system.Manager::shutdown` for reboot/power-off (version 3).
+    power @13 (action: PowerAction) -> () error Error requires control;
+
+    /// Enumerate installed desktop applications with manifest metadata, icon paths,
+    /// handled MIME types, and running status (version 3).
+    /// Idempotent and safe to retry.
+    apps @14 () -> (apps: array<AppEntry>) requires observe | control | launch;
+
+    /// Launch or activate `app_id` with optional arguments (version 3).
+    launch_with_args @15 (app_id: string, args: array<string>) -> () error Error requires control | launch;
+
+    /// Open a scoped `silica.fs.File` capability in the installed application handling
+    /// `mime_type`, delivering via `silica.app.Activation` if already running (version 3).
+    open @16 (file: cap<Endpoint>, name: string, mime_type: string) -> () error Error requires control | launch;
+
+    /// Immediately terminate a misbehaving or hung application instance by `app_id` (version 3).
+    force_quit @17 (app_id: string) -> () error Error requires control;
+
+    /// Persist an application's last window geometry for compositor restart restore (version 3).
+    set_window_geometry @18 (geom: WindowGeometry) -> () error Error requires control;
+
+    /// Query all persisted per-application window geometries (version 3).
+    list_window_geometry @19 () -> (geoms: array<WindowGeometry>) requires observe | control;
+
+    /// Obtain a `silica.ui.Notifications:shell` capability for the desktop shell to
+    /// list, watch, dismiss, respond to, and toggle DND on notifications (version 3).
+    open_notifications @20 () -> (notifications: cap<Endpoint>) error Error requires control;
+
+    /// Obtain a read-only `silica.fs.Directory` capability scoped strictly to
+    /// `/home/<user>` for Command Prism search; returns `locked` when locked (version 3).
+    open_home @21 () -> (home: cap<Endpoint>) error Error requires observe | control;
 }
