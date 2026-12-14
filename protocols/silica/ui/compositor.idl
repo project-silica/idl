@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 7 {
+protocol silica.ui.Compositor version 8 {
     scopes {
         /// Create windows (`create_window`). An application holds it only
         /// through a capability minted by `app_grant`, which names the
@@ -115,6 +115,40 @@ protocol silica.ui.Compositor version 7 {
         locked: bool,
     }
 
+    /// Summary of one open application window in MRU order for the shell Dock & switcher (version 8).
+    struct WindowInfo {
+        surface_id: u32,
+        app_id: string,
+        title: string,
+        focused: bool,
+        minimized: bool,
+        tile: u32,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    }
+
+    /// Shell-initiated window management action on a surface (version 8).
+    enum WindowAction : u32 {
+        focus = 1,
+        minimize = 2,
+        restore = 3,
+        close = 4,
+        tile_left = 5,
+        tile_right = 6,
+        maximize = 7,
+    }
+
+    /// Global desktop shell shortcut delivered to the shell process via `poll_hotkey` (version 8).
+    enum ShellHotkey : u32 {
+        none = 0,
+        command_prism = 1,
+        app_switcher = 2,
+        lock = 3,
+        toggle_theme = 4,
+    }
+
     /// Retired in version 6 for `create_window`: the caller no longer names
     /// the application a window belongs to, and lends the window's event ring
     /// when the window is created.
@@ -128,9 +162,9 @@ protocol silica.ui.Compositor version 7 {
     /// Idempotent and safe to retry after `cancelled`.
     set_theme @3 (theme: Theme) -> () error Error requires shell;
 
-    /// Update live bottom Telemetry Rail values and Capability Shield popover entries.
-    /// Idempotent and safe to retry after `cancelled`.
-    set_telemetry @4 (telemetry: Telemetry, grants: array<CapGrantInfo>) -> () error Error requires shell;
+    /// Retired in version 8: the separate `shell` process reads live telemetry directly
+    /// from its sources (`audiod`, `netd`, `sessiond`, clock) instead of relaying through compositor.
+    reserved @4;
 
     /// Toggle locked / login state (hides user windows behind the login surface).
     /// Idempotent and safe to retry after `cancelled`.
@@ -150,27 +184,19 @@ protocol silica.ui.Compositor version 7 {
     /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     open_a11y @8 () -> (a11y: endpoint<silica.ui.A11y>) error Error requires a11y;
 
-    /// Poll pending shell actions triggered from chrome (dock launch, Command Prism,
-    /// Capability Shield revoke, Super+L lock, theme toggle) and optionally arm
-    /// `events` for future actions without polling.
-    /// Safe to retry after `peer_gone`; check state after `cancelled`.
-    poll_shell_action @9 (events: option<cap<Notification>>) -> (launch_app: string, revoke_grant_id: u64, lock_requested: bool, toggle_theme: bool) requires shell;
+    /// Retired in version 8: the separate `shell` process owns Dock, Command Prism, and popovers.
+    reserved @9;
 
     /// Inject a synthetic input event (`kind`: 0 key, 1 rel pointer, 2 abs pointer,
     /// 3 button, 4 wheel) for shell automation and verification harnesses.
     /// Not idempotent; do not blindly retry after `cancelled`.
     inject_input @10 (kind: u32, code: u32, value_a: i32, value_b: i32) -> () error Error requires shell;
 
-    /// Poll pending audio control changes from the bottom Telemetry Rail audio
-    /// popover (`volume_pct`: `0..=100` or `0xFFFF_FFFF` when unchanged;
-    /// `mute_action`: `0` unchanged, `1` unmute, `2` mute).
-    /// Safe to retry after `peer_gone`.
-    poll_audio_action @11 () -> (volume_pct: u32, mute_action: u32) requires shell;
+    /// Retired in version 8: the `shell` process speaks directly to `silica.audio.Mixer:control`.
+    reserved @11;
 
-    /// Replace the dynamic list of installed `pkgstore` GUI applications shown
-    /// in Command Prism and the bottom Telemetry Rail Dock (bounded to 32 entries).
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
-    set_installed_apps @12 (apps: array<InstalledAppInfo>) -> () error Error requires shell;
+    /// Retired in version 8: the `shell` process reads installed apps from `silica.session.Manager::apps`.
+    reserved @12;
 
     /// How much of the desktop is not settled (version 5): the windows, other
     /// than minimized ones, that have not presented a frame drawn for their
@@ -236,4 +262,24 @@ protocol silica.ui.Compositor version 7 {
     /// Set the system accent color token index (`0..=7`) propagated via every
     /// surface's level-triggered state slot (version 7).
     set_accent @19 (accent: u32) -> () error Error requires shell;
+
+    /// List open application windows in MRU focus order for the shell Dock and app switcher (version 8).
+    /// Idempotent and safe to retry.
+    windows @20 () -> (windows: array<WindowInfo>) requires shell;
+
+    /// Signal `note` whenever the open window list, focus, titles, tiles, theme, or lock state changes (version 8).
+    watch_windows @21 (note: cap<Notification>) -> () error Error requires shell;
+
+    /// Perform a shell window action (`focus`, `minimize`, `restore`, `close`, tile) on `surface_id` (version 8).
+    control_window @22 (surface_id: u32, action: WindowAction) -> () error Error requires shell;
+
+    /// Select the active keyboard layout table by ID (`"us"`, `"uk"`, `"de"`, `"fr"`, `"es"`, `"jp"`, `"ar"`) (version 8).
+    set_keyboard_layout @23 (layout_id: string) -> () error Error requires shell;
+
+    /// Drain the next global shell hotkey (Super/Command Prism, Super+Tab, Super+L, theme toggle)
+    /// and optionally arm `note` for future hotkeys without polling (version 8).
+    poll_hotkey @24 (note: option<cap<Notification>>) -> (hotkey: ShellHotkey) requires shell;
+
+    /// Toggle whether optical glass reduces transparency (Accessibility preference) (version 8).
+    set_reduce_transparency @25 (enabled: bool) -> () error Error requires shell;
 }

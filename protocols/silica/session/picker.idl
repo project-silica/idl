@@ -1,0 +1,39 @@
+// Trusted user-mediated file picker (powerbox) protocol (`silica.session.Picker`).
+
+/// Trusted powerbox file picker hosted by `sessiond` (Six Moves #4: scope
+/// authority to one component).
+///
+/// An application asking the user to open or save a file never receives the
+/// user's home directory capability; instead it calls `open_file` or `save_file`,
+/// `sessiond` presents a trusted picker UI, and returns only the specific
+/// `silica.fs.File` capability(ies) the user chose.
+protocol silica.session.Picker version 1 {
+    scopes {
+        /// Request user-selected file capabilities via Open dialog.
+        open = 0,
+        /// Request a user-selected writable file capability via Save dialog.
+        save = 1,
+    }
+
+    /// Why a picker request did not return a file.
+    enum Error : u32 {
+        /// The user dismissed or canceled the picker dialog.
+        cancelled = 1,
+        /// No active desktop session or user home volume is mounted.
+        unavailable = 2,
+        /// Invalid MIME filter or suggested filename.
+        invalid = 3,
+    }
+
+    /// Present a trusted Open File dialog filtered by `mime_types` (empty = any).
+    /// Returns the chosen `silica.fs.File` capability handle and its basename.
+    open_file @1 (mime_types: array<string>) -> (file: cap<Endpoint>, name: string) error Error requires open;
+
+    /// Present a trusted Save File dialog pre-populated with `suggested_name`.
+    /// Returns a writable `silica.fs.File` capability and the chosen basename.
+    save_file @2 (suggested_name: string, mime_type: string) -> (file: cap<Endpoint>, name: string) error Error requires save;
+
+    /// Present a trusted multi-file Open dialog returning up to four `silica.fs.File`
+    /// capabilities (`names` parallels the present files).
+    open_files @3 (mime_types: array<string>) -> (file0: option<cap<Endpoint>>, file1: option<cap<Endpoint>>, file2: option<cap<Endpoint>>, file3: option<cap<Endpoint>>, names: array<string>) error Error requires open;
+}

@@ -55,7 +55,7 @@
 /// it may listen on (`listen=<port>`), or the one peer port it may connect
 /// to (`connect=<port>`), and whether it may connect to any (`connect`). A
 /// port is the owner's to give, never the first claimant's.
-protocol silica.net.Tcp version 5 {
+protocol silica.net.Tcp version 6 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The memory is not a usable frame, or is already added
@@ -103,6 +103,17 @@ protocol silica.net.Tcp version 5 {
         /// The address, first byte highest (10.0.2.2 is 0x0A000202).
         address: u32,
         port: u16,
+    }
+
+    /// Persistent IPv4 interface configuration (version 6).
+    struct NetConfig {
+        /// `true` for DHCP, `false` for static IPv4 (`ipv4`, `prefix`, `router`).
+        dhcp: bool,
+        ipv4: u32,
+        prefix: u8,
+        router: u32,
+        /// Optional static DNS server IPv4 (`0` = use DHCP-supplied DNS).
+        dns: u32,
     }
 
     /// Lend the stack `memory` (a frame of 64 KiB to 256 MiB, read and
@@ -190,4 +201,11 @@ protocol silica.net.Tcp version 5 {
     /// requires the `dns` scope (`not_granted` otherwise). The returned
     /// capability confers hostname lookup alone and zero raw socket rights.
     open_dns @12 () -> (resolver: cap<Endpoint>) error Error;
+
+    /// Read the active IPv4/DNS configuration (version 6): requires `observe` or `control`.
+    get_config @13 () -> (config: NetConfig) error Error;
+
+    /// Update and persist the IPv4/DNS configuration (`dhcp` or static) to `net.config`
+    /// (version 6): requires `control` (`not_granted` otherwise).
+    set_config @14 (config: NetConfig) -> () error Error;
 }
