@@ -20,7 +20,7 @@
 /// optional completion notification for zero-poll vsync pacing), and an
 /// optional hardware cursor plane (`set_cursor`). Single-output callers
 /// (`mode`, `attach`, `present`) continue targeting output 0 unchanged.
-protocol silica.display.Device version 3 {
+protocol silica.display.Device version 4 {
     /// How pixels are laid out.
     enum Format : u32 {
         /// Four bytes a pixel, in memory order red, green, blue, unused.
@@ -74,7 +74,7 @@ protocol silica.display.Device version 3 {
         no_such_output = 5,
     }
 
-    /// The mode the display is in. It does not change while the driver runs.
+    /// The mode the display is in. Version 4 clients watch for changes.
     mode @1 () -> (mode: Mode);
 
     /// Show pixels from `pixels`, a frame of the caller's, from now on.
@@ -99,4 +99,13 @@ protocol silica.display.Device version 3 {
     /// Update the optional hardware cursor on `output` (64x64 RGBA in `pixels`,
     /// or `none` to hide or only reposition when already set, version 3).
     set_cursor @7 (output: u32, pixels: option<cap<Frame>>, x: i32, y: i32, hot_x: u32, hot_y: u32) -> () error Error;
+
+    /// Subscribe the attached holder to coalesced scanout changes. Supply
+    /// its current frame as proof. Read outputs after subscribing and after
+    /// each signal. On change revoke the old frames, attach and repaint.
+    watch_modes @8 (output: u32, pixels: cap<Frame>, changed: cap<Notification>) -> () error Error;
+
+    /// Set a variable scanout's dimensions. Requires the attached frame.
+    /// Fixed devices and unsupported dimensions return outside unchanged.
+    select_mode @9 (output: u32, pixels: cap<Frame>, width: u32, height: u32) -> () error Error;
 }

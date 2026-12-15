@@ -25,7 +25,7 @@
 /// safe to repeat except that a repeated `create_file`, `create_dir`,
 /// `unlink` or `rename` whose first try did take effect answers
 /// `already_exists` or `not_found`.
-protocol silica.fs.Directory version 3 {
+protocol silica.fs.Directory version 4 {
     scopes {
         /// See the directory, list it, and open what is in it.
         read = 0,
@@ -196,4 +196,8 @@ protocol silica.fs.Directory version 3 {
     /// the key is not the volume's; `already_exists` when a volume is
     /// mounted; `no_volume` when there is none to open (version 3).
     recover @17 (key: bytes) -> () error Error requires admin;
+
+    /// Move as with rename_to, but fail with already_exists if the destination
+    /// exists at the instant of the move. No entry is replaced (version 4).
+    move_new @18 (name: string, to: cap<Endpoint>, new_name: string) -> () error Error requires write & delete;
 }

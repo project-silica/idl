@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 8 {
+protocol silica.ui.Compositor version 9 {
     scopes {
         /// Create windows (`create_window`). An application holds it only
         /// through a capability minted by `app_grant`, which names the
@@ -282,4 +282,13 @@ protocol silica.ui.Compositor version 8 {
 
     /// Toggle whether optical glass reduces transparency (Accessibility preference) (version 8).
     set_reduce_transparency @25 (enabled: bool) -> () error Error requires shell;
+
+    /// True when this output supports live selection (version 9).
+    variable_mode @26 (output: u32) -> (supported: bool) requires surface | shell;
+
+    /// Change an attached scanout through its current holder.
+    select_mode @27 (output: u32, width: u32, height: u32) -> () error Error requires shell;
+
+    /// Apply the session's scale to current and future outputs.
+    set_scale @28 (percent: u32) -> () error Error requires shell;
 }
