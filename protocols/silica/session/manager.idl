@@ -7,7 +7,7 @@
 ///
 /// On `revoked`, the caller lost its session authority. On `peer_gone`,
 /// `sessiond` restarted and restored session state; callers re-query `status`.
-protocol silica.session.Manager version 3 {
+protocol silica.session.Manager version 4 {
     scopes {
         /// Read session state, preferences, installed apps, and active capability grants.
         observe = 0,
@@ -32,6 +32,7 @@ protocol silica.session.Manager version 3 {
         unknown_grant = 4,
         spawn_failed = 5,
         already_active = 6,
+        unsupported_mode = 7,
     }
 
     /// Status of one desktop application managed by `sessiond`.
@@ -203,4 +204,8 @@ protocol silica.session.Manager version 3 {
     /// Obtain a read-only `silica.fs.Directory` capability scoped strictly to
     /// `/home/<user>` for Command Prism search; returns `locked` when locked (version 3).
     open_home @21 () -> (home: cap<Endpoint>) error Error requires observe | control;
+
+    /// Apply a live display mode in the active session without handing
+    /// applications the compositor shell capability (version 4).
+    select_mode @22 (output: u32, width: u32, height: u32) -> () error Error requires control;
 }
