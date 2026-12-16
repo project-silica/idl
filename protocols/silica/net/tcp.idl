@@ -55,7 +55,7 @@
 /// it may listen on (`listen=<port>`), or the one peer port it may connect
 /// to (`connect=<port>`), and whether it may connect to any (`connect`). A
 /// port is the owner's to give, never the first claimant's.
-protocol silica.net.Tcp version 6 {
+protocol silica.net.Tcp version 7 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The memory is not a usable frame, or is already added
@@ -114,6 +114,47 @@ protocol silica.net.Tcp version 6 {
         router: u32,
         /// Optional static DNS server IPv4 (`0` = use DHCP-supplied DNS).
         dns: u32,
+    }
+
+    /// A dual-stack IPv4 or IPv6 socket endpoint (version 7).
+    ///
+    /// When `v6` is false, `hi` holds the IPv4 address in the high 32 bits
+    /// (`u64::from(ipv4) << 32`) and `lo` is 0. When `v6` is true, `hi` and
+    /// `lo` hold the upper and lower 64 bits of the 128-bit IPv6 address in
+    /// network octet order.
+    struct SockAddr {
+        v6: bool,
+        hi: u64,
+        lo: u64,
+        port: u16,
+    }
+
+    /// Per-connection TCP tuning options (version 7).
+    struct TcpOptions {
+        nodelay: bool,
+        keepalive: bool,
+        keepidle_s: u32,
+        keepintvl_s: u32,
+        keepcnt: u32,
+    }
+
+    /// Dual-stack network status snapshot returned by `inspect_v2` (version 7).
+    struct NetStatus {
+        ipv4: u32,
+        ipv4_prefix: u8,
+        ipv4_router: u32,
+        ipv6_ll_hi: u64,
+        ipv6_ll_lo: u64,
+        ipv6_global_hi: u64,
+        ipv6_global_lo: u64,
+        ipv6_prefix: u8,
+        ipv6_router_hi: u64,
+        ipv6_router_lo: u64,
+        rx_dropped: u64,
+        active_conns: u32,
+        time_wait_conns: u32,
+        listeners: u32,
+        udp_sockets: u32,
     }
 
     /// Lend the stack `memory` (a frame of 64 KiB to 256 MiB, read and
@@ -208,4 +249,48 @@ protocol silica.net.Tcp version 6 {
     /// Update and persist the IPv4/DNS configuration (`dhcp` or static) to `net.config`
     /// (version 6): requires `control` (`not_granted` otherwise).
     set_config @14 (config: NetConfig) -> () error Error;
+
+    /// Mint an isolated, scope-attenuated `silica.net.Tcp` capability (version 7).
+    ///
+    /// Every requested scope bit in `scopes` must already be carried by the
+    /// caller's badge (`not_granted` otherwise). The returned capability carries
+    /// a fresh isolated client ID so its memory, connections, listeners, and UDP
+    /// sockets are accounted separately from the caller and siblings. `watch` is
+    /// monitored via `CapNotice`; revoking or destroying `watch` immediately
+    /// tears down all connections, listeners, UDP sockets, and DNS queries of
+    /// the delegated client in O(1).
+    delegate @15 (scopes: u64, watch: cap<Notification>) -> (net: cap<Endpoint>) error Error;
+
+    /// Listen on a dual-stack IPv4/IPv6 address (version 7).
+    ///
+    /// Binding loopback (`127.0.0.1` or `::1`, with `port == 0` for an
+    /// ephemeral loopback port or a specific port) is permitted with
+    /// `loopback-listen` or `listen=<port>`. Binding non-loopback addresses
+    /// (`0.0.0.0`, `::`, or a LAN address) requires `listen=<port>` matching
+    /// `bind.port` (or `bind.port == 0` to take the granted port).
+    listen_v2 @16 (bind: SockAddr, ready: cap<Notification>) -> (listener: u32, local: SockAddr) error Error;
+
+    /// Accept the oldest waiting dual-stack connection on `listener` (version 7).
+    accept_v2 @17 (listener: u32, offset: u64, bits: u8, wake: cap<Notification>) -> (connection: u32, local: SockAddr, peer: SockAddr, requests: cap<Notification>) error Error;
+
+    /// Connect to a dual-stack IPv4/IPv6 peer (version 7). Works for loopback
+    /// (`127.0.0.0/8`, `::1`) even when no external NIC or lease exists.
+    connect_v2 @18 (peer: SockAddr, offset: u64, bits: u8, wake: cap<Notification>) -> (connection: u32, local: SockAddr, requests: cap<Notification>) error Error;
+
+    /// Query connection readiness, bound local/peer addresses, and terminal error
+    /// reason (`0` = none, otherwise `Reason`) for `connection` (version 7).
+    conn_state @19 (connection: u32) -> (established: bool, local: SockAddr, peer: SockAddr, last_error: u32) error Error;
+
+    /// Configure per-connection TCP options (`nodelay`, `keepalive` timers) (version 7).
+    set_options @20 (connection: u32, options: TcpOptions) -> () error Error;
+
+    /// Open a dual-stack holder-paid UDP socket backed by a caller-lent ring
+    /// `Frame` (`2^16..=2^22` bytes, split into RX and TX datagram rings)
+    /// (version 7). Requires `udp`; binding a non-zero loopback port also
+    /// requires `loopback-listen` or `listen=<port>`, and binding a non-zero
+    /// non-loopback port requires `listen=<port>`.
+    open_udp_v2 @21 (bind: SockAddr, ring: cap<Frame>, ready: cap<Notification>) -> (socket: cap<Endpoint>, local: SockAddr, requests: cap<Notification>) error Error;
+
+    /// Dual-stack network status snapshot (version 7): requires `observe`.
+    inspect_v2 @22 () -> (status: NetStatus) error Error;
 }

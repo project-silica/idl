@@ -13,7 +13,7 @@
 /// exhaust memory. The `ready` notification passed to `open_udp` is signalled
 /// when a datagram arrives. Revoking or closing the socket immediately frees
 /// its port and receive queue.
-protocol silica.net.Udp version 1 {
+protocol silica.net.Udp version 2 {
     /// Why a call was refused or failed.
     enum Error : u32 {
         /// No datagram is waiting in the receive queue: wait on `ready`.
@@ -39,6 +39,14 @@ protocol silica.net.Udp version 1 {
         port: u16,
     }
 
+    /// A dual-stack IPv4 or IPv6 UDP endpoint (version 2).
+    struct SockAddr {
+        v6: bool,
+        hi: u64,
+        lo: u64,
+        port: u16,
+    }
+
     /// The local IPv4 address and port bound to this socket.
     local_endpoint @1 () -> (endpoint: Endpoint) error Error;
 
@@ -51,4 +59,13 @@ protocol silica.net.Udp version 1 {
 
     /// Close this socket and release its local port and receive queue.
     close @4 () -> () error Error;
+
+    /// The bound dual-stack local address and port of this socket (version 2).
+    local_addr @5 () -> (addr: SockAddr) error Error;
+
+    /// Send one dual-stack UDP datagram to `peer` (version 2).
+    send_to_v2 @6 (peer: SockAddr, data: bytes) -> (sent: u32) error Error;
+
+    /// Dequeue the oldest received dual-stack datagram (version 2).
+    recv_from_v2 @7 () -> (peer: SockAddr, data: bytes) error Error;
 }
