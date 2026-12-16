@@ -1,0 +1,27 @@
+// Capability-scoped GPU hardware fence (`silica.gpu.Fence`).
+
+/// Hardware completion fence (`silica.gpu.Fence`) returned by `silica.gpu.Context.submit_3d`.
+///
+/// Clients never busy-wait: call `signal_on` with a `Notification` capability and
+/// block in the kernel until the GPU hardware IRQ signals completion (Move #2).
+protocol silica.gpu.Fence version 1 {
+    /// Why a fence operation failed.
+    enum Error : u32 {
+        /// Fence or parent context was destroyed or revoked.
+        destroyed = 1,
+        /// Hardware error while waiting for fence completion.
+        hardware = 2,
+        /// Invalid Notification capability supplied.
+        invalid_arg = 3,
+    }
+
+    /// Query fence sequence number, ring index, and whether hardware has completed it.
+    status @1 () -> (seq: u64, ring_idx: u8, signaled: bool) error Error;
+
+    /// Register `notify` to be signalled as soon as this fence completes on hardware.
+    /// If already completed, signals `notify` immediately and returns `already_signaled = true`.
+    signal_on @2 (notify: cap<Notification>) -> (already_signaled: bool) error Error;
+
+    /// Release this fence handle.
+    destroy @3 () -> () error Error;
+}

@@ -19,10 +19,11 @@
 /// driver).
 /// `list`, `open` and `watch` of `audio` devices need `audio` (version 5);
 /// `list`, `open` and `watch` of `camera` devices need `camera` (version 6);
+/// `list`, `open` and `watch` of `gpu` devices need `gpu` (version 7);
 /// bus drivers holding `bus` (version 5) may `publish` and `unpublish`
 /// hotplugged child devices (such as USB HID keyboards, pointers, and UVC
 /// cameras) whose endpoints are revoked automatically if the bus driver ends.
-protocol silica.device.Manager version 6 {
+protocol silica.device.Manager version 7 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No device with that identity has a running driver.
@@ -62,6 +63,8 @@ protocol silica.device.Manager version 6 {
         usb = 10,
         /// A camera / video capture device; its driver speaks `silica.camera.Device` (version 6).
         camera = 11,
+        /// A 3D/compute GPU device; its driver speaks `silica.gpu.Device` (version 7).
+        gpu = 12,
     }
 
     /// A device with a running driver.
