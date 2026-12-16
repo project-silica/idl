@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 8 {
+protocol silica.ui.Surface version 9 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -61,7 +61,7 @@ protocol silica.ui.Surface version 8 {
         kind: MaterialKind,
     }
 
-    /// Pointer cursor shape requested by a surface.
+    /// Pointer cursor shape requested by a surface (CSS Basic UI / Servo full cursor set).
     enum Cursor : u32 {
         default = 1,
         text = 2,
@@ -73,6 +73,32 @@ protocol silica.ui.Surface version 8 {
         resize_nwse = 8,
         resize_nesw = 9,
         not_allowed = 10,
+        context_menu = 11,
+        help = 12,
+        progress = 13,
+        wait = 14,
+        cell = 15,
+        crosshair = 16,
+        vertical_text = 17,
+        alias = 18,
+        copy = 19,
+        move_cursor = 20,
+        no_drop = 21,
+        all_scroll = 22,
+        col_resize = 23,
+        row_resize = 24,
+        n_resize = 25,
+        e_resize = 26,
+        s_resize = 27,
+        w_resize = 28,
+        ne_resize = 29,
+        nw_resize = 30,
+        se_resize = 31,
+        sw_resize = 32,
+        zoom_in = 33,
+        zoom_out = 34,
+        custom = 35,
+        none = 36,
     }
 
     /// Rectangle in surface-local pixels.
@@ -213,4 +239,22 @@ protocol silica.ui.Surface version 8 {
     /// Publish IME text-input cursor anchor and surrounding context for composed input
     /// (preedit/commit events arrive on the event ring) (version 8).
     set_text_input @21 (enabled: bool, cursor_x: i32, cursor_y: i32, cursor_h: u32, surrounding: string) -> () error Error;
+
+    /// Set a custom RGBA8888 client cursor bitmap (up to 64x64) with logical hotspot (version 9).
+    set_custom_cursor @22 (pixels: cap<Frame>, width: u32, height: u32, hotspot_x: i32, hotspot_y: i32) -> () error Error;
+
+    /// Query MIME types offered by the active drag-and-drop session currently targeting
+    /// this surface (`denied` if no drag is targeting this surface) (version 9).
+    drag_types @23 () -> (mime_types: array<string>) error Error;
+
+    /// Read the active drag-and-drop payload for `mime_type` into a caller-lent writable
+    /// `Frame` (`denied` unless a drag entered or dropped on this surface) (version 9).
+    drag_read @24 (mime_type: string, dst: cap<Frame>) -> (len: u32) error Error;
+
+    /// Report whether this surface accepts the active drag-and-drop offer (version 9).
+    drag_accept @25 (accepted: bool) -> () error Error;
+
+    /// Read the latest IME preedit or commit UTF-8 text into a caller-lent writable `Frame`
+    /// (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding) (version 9).
+    ime_read @26 (dst: cap<Frame>) -> (kind: u32, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32, len: u32) error Error;
 }

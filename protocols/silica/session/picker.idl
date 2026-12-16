@@ -7,12 +7,14 @@
 /// user's home directory capability; instead it calls `open_file` or `save_file`,
 /// `sessiond` presents a trusted picker UI, and returns only the specific
 /// `silica.fs.File` capability(ies) the user chose.
-protocol silica.session.Picker version 1 {
+protocol silica.session.Picker version 2 {
     scopes {
         /// Request user-selected file capabilities via Open dialog.
         open = 0,
         /// Request a user-selected writable file capability via Save dialog.
         save = 1,
+        /// Request a user-consented screen or window share (`silica.ui.Screencast`) (version 2).
+        screencast = 2,
     }
 
     /// Why a picker request did not return a file.
@@ -36,4 +38,20 @@ protocol silica.session.Picker version 1 {
     /// Present a trusted multi-file Open dialog returning up to four `silica.fs.File`
     /// capabilities (`names` parallels the present files).
     open_files @3 (mime_types: array<string>) -> (file0: option<cap<Endpoint>>, file1: option<cap<Endpoint>>, file2: option<cap<Endpoint>>, file3: option<cap<Endpoint>>, names: array<string>) error Error requires open;
+
+    /// Present a trusted Open Directory dialog (`<input webkitdirectory>`), returning a
+    /// read-only `silica.fs.Directory` capability rooted at the user-selected directory (version 2).
+    open_directory @4 () -> (dir: cap<Endpoint>, name: string) error Error requires open;
+
+    /// Present a trusted unlimited multi-file Open dialog; returns a session id and
+    /// total selected file count to be drained via `next_picked_file` (version 2).
+    open_files_session @5 (mime_types: array<string>) -> (session: u32, count: u32) error Error requires open;
+
+    /// Drain the next user-selected `silica.fs.File` capability from an `open_files_session` (version 2).
+    next_picked_file @6 (session: u32) -> (file: cap<Endpoint>, name: string, remaining: u32) error Error requires open;
+
+    /// Present a trusted user-consent screen/window share dialog (`getDisplayMedia`),
+    /// register an O(1)-revocable Capability Shield grant, and return a live
+    /// `silica.ui.Screencast` endpoint scoped strictly to the chosen target (version 2).
+    request_screencast @7 (include_outputs: bool, include_windows: bool) -> (stream: endpoint<silica.ui.Screencast>, label: string, grant_id: u64) error Error requires screencast;
 }

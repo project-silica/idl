@@ -8,7 +8,7 @@
 /// and supported actions. On `revoked` or `peer_gone`, the caller discards its
 /// handle and re-queries the compositor or owning surface. On `cancelled`,
 /// `snapshot` is always safe to retry; `perform` may have taken effect.
-protocol silica.ui.A11y version 1 {
+protocol silica.ui.A11y version 2 {
     /// Semantic role of an accessibility node.
     enum Role : u32 {
         window = 1,
@@ -29,6 +29,24 @@ protocol silica.ui.A11y version 1 {
         badge = 16,
         popover = 17,
         dialog = 18,
+        document = 19,
+        heading = 20,
+        link = 21,
+        image = 22,
+        region = 23,
+        navigation = 24,
+        main = 25,
+        search = 26,
+        checkbox = 27,
+        radio = 28,
+        combobox = 29,
+        menu = 30,
+        menu_item = 31,
+        toolbar = 32,
+        tooltip = 33,
+        status = 34,
+        alert = 35,
+        progress_bar = 36,
     }
 
     /// Semantic action that can be invoked on an accessibility node.
@@ -40,6 +58,9 @@ protocol silica.ui.A11y version 1 {
         increment = 5,
         decrement = 6,
         dismiss = 7,
+        set_value = 8,
+        expand = 9,
+        collapse = 10,
     }
 
     /// Why an accessibility action was refused.
@@ -81,4 +102,12 @@ protocol silica.ui.A11y version 1 {
     /// Perform semantic `action` on `node_id`.
     /// Not idempotent for state-toggling actions; check `snapshot` after `cancelled`.
     perform @2 (node_id: u32, action: Action) -> () error Error;
+
+    /// Serialize the full aggregated desktop accessibility tree (across all monitors)
+    /// into a caller-lent writable `Frame` (Move 3: dynamic holder-paid buffer, no
+    /// 256-node or 64 KiB ceiling) (version 2).
+    snapshot_frame @3 (dst: cap<Frame>) -> (bytes: u32, total: u32, generation: u64) error Error;
+
+    /// Perform semantic `action` with a UTF-8 `value` argument (e.g. `set_value`) on `node_id` (version 2).
+    perform_value @4 (node_id: u32, action: Action, value: string) -> () error Error;
 }
