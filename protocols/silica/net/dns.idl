@@ -15,7 +15,7 @@
 /// signals `ready` and `poll` returns the resolved IPv4 addresses and minimum
 /// TTL. Every query slot is freed on `poll` completion, `cancel`, or caller
 /// exit.
-protocol silica.net.Dns version 1 {
+protocol silica.net.Dns version 2 {
     scopes {
         /// Issue and poll hostname lookups.
         lookup = 0,
@@ -51,6 +51,28 @@ protocol silica.net.Dns version 1 {
     /// terminal error. Returns `would_block` while still awaiting a reply.
     poll @2 (query_id: u32) -> (addrs: array<u32>, ttl_s: u32) error Error requires lookup;
 
+    /// DNS record family to query (version 2).
+    enum QueryKind : u32 {
+        a = 1,
+        aaaa = 2,
+        both = 3,
+    }
+
+    /// A resolved IPv4 or IPv6 address (version 2).
+    struct IpAddr {
+        v6: bool,
+        hi: u64,
+        lo: u64,
+    }
+
     /// Cancel an in-flight query and immediately free its slot.
     cancel @3 (query_id: u32) -> () error Error requires lookup;
+
+    /// Start an asynchronous dual-stack (`A` / `AAAA` / both) lookup for `name`
+    /// (version 2). Resolves `localhost` locally even when offline.
+    query_v2 @4 (name: string, kind: QueryKind, ready: cap<Notification>) -> (query_id: u32) error Error requires lookup;
+
+    /// Collect the dual-stack result of `query_id`, freeing its slot on
+    /// completion or terminal error (version 2).
+    poll_v2 @5 (query_id: u32) -> (addrs: array<IpAddr>, ttl_s: u32) error Error requires lookup;
 }
