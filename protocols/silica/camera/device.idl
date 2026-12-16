@@ -1,0 +1,88 @@
+// Capability-scoped USB/hardware camera device protocol (`uvc`).
+
+/// Capability-scoped video capture device (`silica.camera.Device`).
+///
+/// Clients lend their own shared video frame ring `Frame` (Move #3: the holder
+/// pays) divided into equal-sized frame slots. The driver writes completed
+/// frames into the ring and signals `ready` on each new frame.
+///
+/// Delegated capabilities minted via `delegate` bind all streams for that grant
+/// to `watch` via kernel `CapNotice` (Move #2): revoking `watch` immediately
+/// stops hardware isochronous DMA, zeroes every mapped client ring page,
+/// unmaps the ring, and rejects all further calls.
+protocol silica.camera.Device version 1 {
+    /// Why a camera request failed or was refused.
+    enum Error : u32 {
+        bad_memory = 1,
+        invalid_mode = 2,
+        busy = 3,
+        not_open = 4,
+        hardware = 5,
+        no_frame = 6,
+        refused = 7,
+    }
+
+    /// Encoded or uncompressed pixel format produced by the camera.
+    enum PixelFormat : u32 {
+        mjpeg = 1,
+        yuy2 = 2,
+        nv12 = 3,
+        bgra = 4,
+    }
+
+    /// One supported capture mode reported by the camera hardware.
+    struct Mode {
+        width: u32,
+        height: u32,
+        fps_num: u32,
+        fps_den: u32,
+        format: PixelFormat,
+    }
+
+    /// Metadata describing one captured frame written into a ring slot.
+    struct FrameMeta {
+        width: u32,
+        height: u32,
+        stride: u32,
+        bytes: u32,
+        format: PixelFormat,
+        seq: u64,
+        timestamp_ns: u64,
+    }
+
+    /// Query hardware name and USB vendor/product identity.
+    info @1 () -> (name: string, vendor_id: u32, product_id: u32);
+
+    /// List supported capture modes (`mode_index` corresponds to array index).
+    modes @2 () -> (modes: array<Mode>);
+
+    /// Configure capture mode `mode_index` backed by a caller-lent video ring
+    /// `Frame` and `ready` notification.
+    open_stream @3 (
+        mode_index: u32,
+        ring: cap<Frame>,
+        ready: cap<Notification>
+    ) -> (
+        mode: Mode,
+        slot_bytes: u32,
+        slot_count: u32
+    ) error Error;
+
+    /// Start hardware video streaming (isochronous DMA) into the configured ring.
+    start @4 () -> () error Error;
+
+    /// Stop hardware video streaming immediately and zero buffered frame slots.
+    stop @5 () -> () error Error;
+
+    /// Claim the most recent completed frame slot and its metadata (`no_frame`
+    /// if no new frame arrived since the previous call).
+    next_frame @6 () -> (slot_index: u32, meta: FrameMeta) error Error;
+
+    /// Close the active stream, stop DMA, zero ring pages, and release mapping.
+    close_stream @7 () -> () error Error;
+
+    /// Mint an isolated, `CapNotice`-watched camera endpoint bound to `watch`.
+    /// Only the root holder (e.g. `sessiond`) may delegate; revoking `watch`
+    /// immediately halts DMA, zeroes mapped client frames, and revokes access.
+    delegate @8 (watch: cap<Notification>) -> (device: cap<Endpoint>) error Error;
+}
