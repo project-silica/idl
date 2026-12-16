@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 9 {
+protocol silica.ui.Surface version 10 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -257,4 +257,12 @@ protocol silica.ui.Surface version 9 {
     /// Read the latest IME preedit or commit UTF-8 text into a caller-lent writable `Frame`
     /// (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding) (version 9).
     ime_read @26 (dst: cap<Frame>) -> (kind: u32, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32, len: u32) error Error;
+
+    /// Attach a zero-copy exported `silica.gpu.Buffer` capability into buffer slot `slot`
+    /// (`0` or `1`, matching `present`) with dimensions `width` x `height`, row stride `stride`
+    /// (in bytes), and Virtio/Vulkan pixel format `format` (version 10).
+    /// When the compositor has an active hardware GPU backend, presenting `slot` composites
+    /// or scans out directly from the GPU buffer without CPU copies; if running in CPU
+    /// fallback mode, the compositor maps the buffer's `Frame` (when mappable) cleanly.
+    attach_gpu_buffer @27 (buffer: cap<Endpoint>, width: u32, height: u32, stride: u32, format: u32, slot: u32) -> () error Error;
 }
