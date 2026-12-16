@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 9 {
+protocol silica.ui.Compositor version 10 {
     scopes {
         /// Create windows (`create_window`). An application holds it only
         /// through a capability minted by `app_grant`, which names the
@@ -76,6 +76,18 @@ protocol silica.ui.Compositor version 9 {
         height: u32,
         refresh_mhz: u32,
         primary: bool,
+    }
+
+    /// Geometry of one active display output including logical HiDPI scale (version 10).
+    struct DisplayInfoV2 {
+        id: u32,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        refresh_mhz: u32,
+        primary: bool,
+        scale_pct: u32,
     }
 
     /// Live telemetry fused into the bottom Telemetry Rail tiles.
@@ -291,4 +303,22 @@ protocol silica.ui.Compositor version 9 {
 
     /// Apply the session's scale to current and future outputs.
     set_scale @28 (percent: u32) -> () error Error requires shell;
+
+    /// Query active display outputs with HiDPI scale factors and current theme (version 10).
+    displays_v2 @29 () -> (displays: array<DisplayInfoV2>, theme: Theme);
+
+    /// Create a parent-anchored `popup` surface with explicit anchor rectangle for
+    /// automatic screen-edge flipping and optional dismiss grab / activation (version 10).
+    /// Setting `grab = false, activate = false` creates non-grabbing tooltips, dropdowns,
+    /// and IME candidate popups that never steal keyboard focus.
+    create_popup_v2 @30 (parent_surface_id: u32, anchor_x: i32, anchor_y: i32, anchor_w: u32, anchor_h: u32, width: u32, height: u32, grab: bool, activate: bool, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
+
+    /// Mint a live user-consented `silica.ui.Screencast` endpoint scoped strictly to
+    /// either `target_surface_id` (non-zero window) or `output_id` (display output)
+    /// (version 10). Bound to `watch`: revoking `watch` terminates the stream in O(1).
+    open_screencast @31 (target_surface_id: u32, output_id: u32, watch: cap<Notification>) -> (stream: endpoint<silica.ui.Screencast>) error Error requires shell;
+
+    /// Inject composed IME state (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding)
+    /// into the currently focused surface if it enabled `set_text_input` (version 10).
+    inject_ime @32 (kind: u32, text: string, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32) -> () error Error requires shell;
 }
