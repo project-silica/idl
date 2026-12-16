@@ -18,10 +18,11 @@
 /// (version 2; before, any holder could open any device and restart any
 /// driver).
 /// `list`, `open` and `watch` of `audio` devices need `audio` (version 5);
+/// `list`, `open` and `watch` of `camera` devices need `camera` (version 6);
 /// bus drivers holding `bus` (version 5) may `publish` and `unpublish`
-/// hotplugged child devices (such as USB HID keyboards and pointers) whose
-/// endpoints are revoked automatically if the bus driver ends.
-protocol silica.device.Manager version 5 {
+/// hotplugged child devices (such as USB HID keyboards, pointers, and UVC
+/// cameras) whose endpoints are revoked automatically if the bus driver ends.
+protocol silica.device.Manager version 6 {
     /// Why a call was refused.
     enum Error : u32 {
         /// No device with that identity has a running driver.
@@ -59,6 +60,8 @@ protocol silica.device.Manager version 5 {
         audio = 9,
         /// A USB host controller (xHCI, version 5).
         usb = 10,
+        /// A camera / video capture device; its driver speaks `silica.camera.Device` (version 6).
+        camera = 11,
     }
 
     /// A device with a running driver.
