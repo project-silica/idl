@@ -33,7 +33,7 @@ protocol silica.media.Session version 1 {
         raw_audio = 5,
     }
 
-    /// Output pixel format written into the caller-lent triple-buffered `video_pool`.
+    /// Output pixel format written into the caller-lent `video_pool`.
     enum PixelFormat : u32 {
         bgra8888 = 1,
         nv12 = 2,
@@ -89,7 +89,7 @@ protocol silica.media.Session version 1 {
 
     /// Open a decoding session backed by caller-lent shared rings:
     /// - `bitstream_ring`: SPSC ring of compressed container/elementary bytes (`>= 64 KiB`).
-    /// - `video_pool`: triple-buffered decoded video frame slots (`bgra8888` or `nv12`).
+    /// - `video_pool`: a queue of decoded video frames (`bgra8888` or `nv12`).
     /// - `audio_ring`: SPSC ring of 48 kHz stereo S16LE decoded PCM frames (`>= 64 KiB`).
     /// - `wake`: signaled by the decoder when decoded video/audio or EOS becomes available.
     ///
