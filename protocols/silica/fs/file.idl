@@ -12,7 +12,7 @@
 ///
 /// A call that ends `peer_gone` or `cancelled` may or may not have taken
 /// effect; every method here is safe to repeat.
-protocol silica.fs.File version 2 {
+protocol silica.fs.File version 3 {
     scopes {
         /// Read the file and its metadata.
         read = 0,
@@ -84,4 +84,23 @@ protocol silica.fs.File version 2 {
     /// This file again, with the caller's rights that are also in `rights`
     /// (version 2).
     restrict @8 (rights: u32) -> (file: cap<Endpoint>) error Error;
+
+    /// Lock the whole file, for as long as the notification the caller made
+    /// and passes as `holder` exists (version 3). It is unlocked when that
+    /// is deleted or its owner ends: there is nothing else to undo, and
+    /// nothing a program that ends can leave locked.
+    ///
+    /// Any number hold a `shared` lock together; one that is not has the
+    /// file to itself. Locks are between those who ask for them, in the
+    /// order they ask: they stop no read or write. `held` says whether the
+    /// lock is the caller's. If it is not, and the caller is to `wait`,
+    /// `holder` is signalled when it is; else nothing is kept.
+    ///
+    /// It needs `write` whatever the kind, so that who may only read a file
+    /// cannot hold up those who write it.
+    ///
+    /// A service started again holds no locks. `service` goes when the one
+    /// that answered does (the kernel tells who watches it): until then the
+    /// lock is as it was told, and from then on there is none.
+    lock @9 (shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool, service: cap<Notification>) error Error requires write;
 }

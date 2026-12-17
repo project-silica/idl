@@ -275,6 +275,7 @@ protocol silica.net.Tcp version 7 {
 
     /// Connect to a dual-stack IPv4/IPv6 peer (version 7). Works for loopback
     /// (`127.0.0.0/8`, `::1`) even when no external NIC or lease exists.
+    /// `wake` is also signalled once when the connection is made.
     connect_v2 @18 (peer: SockAddr, offset: u64, bits: u8, wake: cap<Notification>) -> (connection: u32, local: SockAddr, requests: cap<Notification>) error Error;
 
     /// Query connection readiness, bound local/peer addresses, and terminal error
