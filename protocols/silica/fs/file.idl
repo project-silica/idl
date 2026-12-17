@@ -97,7 +97,10 @@ protocol silica.fs.File version 3 {
     /// `holder` is signalled when it is; else nothing is kept.
     ///
     /// It needs `write` whatever the kind, so that who may only read a file
-    /// cannot hold up those who write it. Locks end with the service: one
-    /// started again holds none.
-    lock @9 (shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool) error Error requires write;
+    /// cannot hold up those who write it.
+    ///
+    /// A service started again holds no locks. `service` goes when the one
+    /// that answered does (the kernel tells who watches it): until then the
+    /// lock is as it was told, and from then on there is none.
+    lock @9 (shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool, service: cap<Notification>) error Error requires write;
 }
