@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 11 {
+protocol silica.ui.Surface version 12 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -294,4 +294,34 @@ protocol silica.ui.Surface version 11 {
     /// `base_generation` producing `new_generation` (version 11), avoiding
     /// O(N) full-tree re-serialization for large web documents.
     patch_a11y_tree @31 (patch: cap<Frame>, len: u32, base_generation: u64, new_generation: u64) -> () error Error;
+
+    /// Offer lazy multi-MIME clipboard data without eagerly copying payloads
+    /// into compositor memory (Move #3: holder pays) (version 12).
+    /// Focus-gated (`denied` otherwise). When a pasting surface requests one of
+    /// `mime_types`, the compositor writes `(request_id: u64, mime_len: u32,
+    /// mime_bytes: [u8; 128])` at offset 0 of `ring` and signals `request_note`,
+    /// never stalling the compositor.
+    clipboard_offer_lazy @32 (mime_types: array<string>, request_note: cap<Notification>, ring: cap<Frame>) -> () error Error;
+
+    /// Request a clipboard MIME payload into caller-lent writable `dst`
+    /// (version 12). Focus-gated (`denied` otherwise).
+    /// If the active clipboard is eager, copies immediately, signals `done`,
+    /// and returns `(request_id: 0, immediate_len)`. If the active clipboard is
+    /// lazy, dispatches an asynchronous request to the offering surface and
+    /// returns `(request_id > 0, 0)`; `done` is signalled once `clipboard_fulfill`
+    /// completes or the source disconnects.
+    clipboard_paste_lazy @33 (mime_type: string, dst: cap<Frame>, done: cap<Notification>) -> (request_id: u64, immediate_len: u32) error Error;
+
+    /// Fulfill a pending lazy clipboard paste request `request_id` (version 12).
+    /// Accepted only from the active lazy source surface (`denied` otherwise).
+    /// When `payload` is `some(frame)`, the compositor copies `len` bytes
+    /// directly from `frame` into the paster's `dst` frame (zero compositor
+    /// heap buffering, up to 64 MiB) and signals the paster's `done`
+    /// notification; `none` declines the request cleanly.
+    clipboard_fulfill @34 (request_id: u64, payload: option<cap<Frame>>, len: u32) -> () error Error;
+
+    /// Query completion status and byte length of a pending lazy clipboard
+    /// paste `request_id` (version 12). Returns `closed` if the source
+    /// declined, disconnected, or was replaced.
+    clipboard_paste_status @35 (request_id: u64) -> (done: bool, len: u32) error Error;
 }

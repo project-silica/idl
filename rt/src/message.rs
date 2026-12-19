@@ -201,6 +201,8 @@ pub fn encode_reply<C, R: Encode<C>>(
 
 /// Encodes an `error` reply of method `ordinal` carrying `error` (an enum,
 /// which carries no capabilities).
+#[cold]
+#[inline(never)]
 pub fn encode_error_reply<C, E: Encode<C>>(
     buf: &mut [u8],
     caps: &mut CapList<C>,
@@ -222,6 +224,32 @@ pub fn encode_error_reply<C, E: Encode<C>>(
     })
 }
 
+/// Encodes an `error` reply of method `ordinal` carrying an enum error of byte
+/// width `width` (`1`, `2`, `4`, or `8`) and wire value `raw`. Shared by
+/// generated dispatchers to avoid per-method monomorphized error encoders.
+#[cold]
+#[inline(never)]
+pub fn encode_error_reply_raw<C>(
+    buf: &mut [u8],
+    caps: &mut CapList<C>,
+    ordinal: u32,
+    version: u32,
+    width: u8,
+    raw: u64,
+) -> Result<usize, EncodeError> {
+    encode_bytes(buf, caps, ordinal, true, Status::Error, version, |e| {
+        let at = e.begin_list()?;
+        match width {
+            1 => (raw as u8).encode(e)?,
+            2 => (raw as u16).encode(e)?,
+            4 => (raw as u32).encode(e)?,
+            _ => raw.encode(e)?,
+        }
+        e.end_list(at)
+    })
+    .map(|(n, _)| n)
+}
+
 /// Encodes a reply with an empty payload (`unknown_method`,
 /// `malformed_request` or `reply_too_large`).
 pub fn encode_status_reply<C>(
@@ -239,6 +267,8 @@ pub fn encode_status_reply<C>(
 /// emptied (its capabilities are released). A header-only reply fits any
 /// buffer of at least [`HEADER_LEN`] bytes; a shorter `buf` gets no reply
 /// (0), which the caller observes as `malformed_reply`.
+#[cold]
+#[inline(never)]
 pub fn status_reply<C>(
     buf: &mut [u8],
     caps: &mut CapList<C>,
