@@ -19,7 +19,7 @@
 /// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
 /// the client discards its `Surface` handle, obtains a fresh one from
 /// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
-protocol silica.ui.Surface version 10 {
+protocol silica.ui.Surface version 11 {
     /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
@@ -265,4 +265,33 @@ protocol silica.ui.Surface version 10 {
     /// or scans out directly from the GPU buffer without CPU copies; if running in CPU
     /// fallback mode, the compositor maps the buffer's `Frame` (when mappable) cleanly.
     attach_gpu_buffer @27 (buffer: cap<Endpoint>, width: u32, height: u32, stride: u32, format: u32, slot: u32) -> () error Error;
+
+    /// Present a GPU-attached buffer slot with optional explicit synchronization
+    /// (`acquire_fence` waited before scanout/compositing; `release_note`
+    /// signalled once the previously displayed buffer is no longer in use)
+    /// (version 11).
+    present_gpu @28 (
+        damage: array<Rect>,
+        frame_done: option<cap<Notification>>,
+        buffer: u32,
+        drawn_for: u64,
+        acquire_fence: option<cap<Endpoint>>,
+        release_note: option<cap<Notification>>
+    ) -> () error Error;
+
+    /// Request or release pointer lock for relative pointer motion (WebGL /
+    /// 3D / FPS apps) (version 11). Accepted only while this surface holds
+    /// input focus (`denied` otherwise); pressing Escape or losing focus
+    /// releases the lock unconditionally.
+    lock_pointer @29 (locked: bool) -> () error Error;
+
+    /// Offer one MIME representation to the focus-gated clipboard without
+    /// clobbering other MIME types unless `clear_others` is true (version 11).
+    /// Supports per-MIME payloads up to 64 MiB total across active MIME types.
+    clipboard_offer_mime @30 (mime_type: string, payload: cap<Frame>, len: u32, clear_others: bool) -> () error Error;
+
+    /// Apply an incremental accessibility tree delta patch against
+    /// `base_generation` producing `new_generation` (version 11), avoiding
+    /// O(N) full-tree re-serialization for large web documents.
+    patch_a11y_tree @31 (patch: cap<Frame>, len: u32, base_generation: u64, new_generation: u64) -> () error Error;
 }

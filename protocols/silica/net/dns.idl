@@ -15,7 +15,7 @@
 /// signals `ready` and `poll` returns the resolved IPv4 addresses and minimum
 /// TTL. Every query slot is freed on `poll` completion, `cancel`, or caller
 /// exit.
-protocol silica.net.Dns version 2 {
+protocol silica.net.Dns version 3 {
     scopes {
         /// Issue and poll hostname lookups.
         lookup = 0,
@@ -75,4 +75,14 @@ protocol silica.net.Dns version 2 {
     /// Collect the dual-stack result of `query_id`, freeing its slot on
     /// completion or terminal error (version 2).
     poll_v2 @5 (query_id: u32) -> (addrs: array<IpAddr>, ttl_s: u32) error Error requires lookup;
+
+    /// Start an asynchronous resource-record lookup for arbitrary DNS `qtype`
+    /// (e.g. `HTTPS = 65`, `SVCB = 64`, `TXT = 16`, `SRV = 33`, `CNAME = 5`,
+    /// `PTR = 12`) (version 3).
+    query_rr @6 (name: string, qtype: u16, ready: cap<Notification>) -> (query_id: u32) error Error requires lookup;
+
+    /// Collect raw validated RRsets from `query_rr` (version 3). `records`
+    /// packs `count` consecutive entries of `[rtype: u16 LE, rclass: u16 LE,
+    /// ttl_s: u32 LE, rdlen: u16 LE, rdata[rdlen]]`.
+    poll_rr @7 (query_id: u32) -> (records: bytes, count: u32, ttl_s: u32) error Error requires lookup;
 }

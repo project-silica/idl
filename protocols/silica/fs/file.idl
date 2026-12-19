@@ -12,7 +12,7 @@
 ///
 /// A call that ends `peer_gone` or `cancelled` may or may not have taken
 /// effect; every method here is safe to repeat.
-protocol silica.fs.File version 3 {
+protocol silica.fs.File version 4 {
     scopes {
         /// Read the file and its metadata.
         read = 0,
@@ -103,4 +103,28 @@ protocol silica.fs.File version 3 {
     /// that answered does (the kernel tells who watches it): until then the
     /// lock is as it was told, and from then on there is none.
     lock @9 (shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool, service: cap<Notification>) error Error requires write;
+
+    /// Lock a byte range `[offset, offset + len)` (or to infinity when
+    /// `len == 0`) for as long as `holder` exists (version 4). Interlocks
+    /// with whole-file `lock` (`[0, u64::MAX)`).
+    ///
+    /// A `shared` lock requires only `read` (or `write`) scope, so read-only
+    /// file capabilities can participate in advisory locking (`flock(LOCK_SH)`
+    /// and `fcntl(F_RDLCK)`). An exclusive lock (`shared == false`) requires
+    /// `write` scope and returns `read_only` otherwise.
+    lock_range @10 (offset: u64, len: u64, shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool, service: cap<Notification>) error Error requires read | write;
+
+    /// Return a read-only `Frame` capability covering up to `len` bytes from
+    /// `offset` (version 4). Valid bytes start at `frame_offset` inside the
+    /// frame and run for `mapped_len` bytes (`0` at or past EOF). The frame
+    /// holds `READ` rights only; the caller maps it read-only for zero-copy
+    /// access to large immutable or snapshot data (fonts, ICU tables, caches).
+    map_ro @11 (offset: u64, len: u64) -> (frame: cap<Frame>, frame_offset: u32, mapped_len: u32) error Error requires read;
+
+    /// Make changes covering `[offset, offset + len)` durable (version 4).
+    sync_range @12 (offset: u64, len: u64) -> () error Error requires write;
+
+    /// Ensure the file is at least `offset + len` bytes, extending with zeros
+    /// if shorter and never truncating (version 4).
+    allocate @13 (offset: u64, len: u64) -> () error Error requires write;
 }

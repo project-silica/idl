@@ -1,0 +1,59 @@
+// System memory pressure telemetry and revocable memory leases (BM-4).
+
+/// System memory pressure and elastic memory leases.
+///
+/// Services (such as `fsd` page caches) and applications (such as browser
+/// tab/image/JIT caches) subscribe to pressure notifications to shed clean
+/// caches proactively before hitting hard OOM, and may acquire revocable
+/// `Untyped` memory leases that return automatically when released or revoked
+/// under critical pressure.
+protocol silica.system.Pressure version 1 {
+    scopes {
+        /// Observe system memory pressure level and subscribe to changes.
+        observe = 0,
+        /// Acquire and release revocable `Untyped` memory leases.
+        lease = 1,
+        /// Inject or override system pressure level (supervisor / testing).
+        control = 2,
+    }
+
+    /// Memory pressure severity.
+    enum Level : u32 {
+        /// Ample free memory; caches may grow up to their configured bounds.
+        normal = 0,
+        /// Free memory is getting tight; shed optional/clean caches.
+        moderate = 1,
+        /// Free memory is critically low; drop all reclaimable caches now
+        /// and prepare for lease revocation.
+        critical = 2,
+    }
+
+    /// Why a call failed.
+    enum Error : u32 {
+        /// An invalid argument (e.g. lease size outside bounds or unknown lease id).
+        invalid = 1,
+        /// Too many subscribers or active leases.
+        no_room = 2,
+        /// Not enough free memory to grant the requested lease.
+        no_memory = 3,
+    }
+
+    /// Current system memory pressure level and free/total headroom in bytes.
+    level @1 () -> (level: Level, free_bytes: u64, total_bytes: u64) error Error requires observe;
+
+    /// Register `note` to be signalled whenever the pressure level changes.
+    /// The notification is dropped automatically once its capability is gone.
+    subscribe @2 (note: cap<Notification>) -> () error Error requires observe;
+
+    /// Acquire a revocable `Untyped` memory lease of `2^bits` bytes.
+    /// `reclaim_note` is signalled when pressure rises to `moderate` or
+    /// `critical`; under `critical` pressure the provider may revoke the
+    /// returned `untyped` capability directly.
+    acquire_lease @3 (bits: u8, reclaim_note: cap<Notification>) -> (lease_id: u64, untyped: cap<Untyped>) error Error requires lease;
+
+    /// Voluntarily release an active lease previously obtained via `acquire_lease`.
+    release_lease @4 (lease_id: u64) -> () error Error requires lease;
+
+    /// Set or clear an explicit pressure level floor (supervisor / test hook).
+    set_level @5 (level: Level) -> () error Error requires control;
+}

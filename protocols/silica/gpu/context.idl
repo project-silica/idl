@@ -5,7 +5,7 @@
 /// Created via `silica.gpu.Device.create_context` and automatically destroyed when
 /// its parent delegation is revoked via `CapNotice`. Command buffers and guest-backed
 /// blob resources live in caller-lent `Frame` capabilities (Move #3: the holder pays).
-protocol silica.gpu.Context version 1 {
+protocol silica.gpu.Context version 2 {
     /// Why a context operation failed.
     enum Error : u32 {
         /// Context or parent device delegation was revoked or refused.
@@ -113,4 +113,26 @@ protocol silica.gpu.Context version 1 {
 
     /// Destroy this context, detaching and unreffing all resources owned by it.
     destroy @8 () -> () error Error;
+
+    /// Verify and import an exported `silica.gpu.Buffer` capability into this
+    /// context directly through the trusted GPU driver (version 2).
+    ///
+    /// Unlike calling `silica.gpu.Buffer` methods directly on an untrusted
+    /// client-supplied endpoint, `import_buffer` validates the capability badge
+    /// and object identity inside the GPU driver via kernel `Inspect`, attaches
+    /// the resource to this context, and optionally returns a read-only `Frame`
+    /// capability to its backing memory (`want_frame == true`).
+    import_buffer @9 (
+        buffer: cap<Endpoint>,
+        want_frame: bool
+    ) -> (
+        res_id: u32,
+        size: u64,
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: u32,
+        map_cache: u32,
+        frame: option<cap<Frame>>
+    ) error Error;
 }
