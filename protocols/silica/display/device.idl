@@ -20,7 +20,7 @@
 /// optional completion notification for zero-poll vsync pacing), and an
 /// optional hardware cursor plane (`set_cursor`). Single-output callers
 /// (`mode`, `attach`, `present`) continue targeting output 0 unchanged.
-protocol silica.display.Device version 4 {
+protocol silica.display.Device version 5 {
     /// How pixels are laid out.
     enum Format : u32 {
         /// Four bytes a pixel, in memory order red, green, blue, unused.
@@ -108,4 +108,15 @@ protocol silica.display.Device version 4 {
     /// Set a variable scanout's dimensions. Requires the attached frame.
     /// Fixed devices and unsupported dimensions return outside unchanged.
     select_mode @9 (output: u32, pixels: cap<Frame>, width: u32, height: u32) -> () error Error;
+
+    /// Present a GPU resource (`res_id`) directly onto `output`'s scanout plane
+    /// with zero CPU copy or readback (version 5). The caller must hold the
+    /// output attachment, and `res_id` must be a live GPU resource matching the
+    /// output's dimensions. Software-only displays return `bad_memory`.
+    present_gpu @10 (
+        output: u32,
+        res_id: u32,
+        rect: Rect,
+        done: option<cap<Notification>>,
+    ) -> () error Error;
 }

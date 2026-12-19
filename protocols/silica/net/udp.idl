@@ -13,7 +13,7 @@
 /// exhaust memory. The `ready` notification passed to `open_udp` is signalled
 /// when a datagram arrives. Revoking or closing the socket immediately frees
 /// its port and receive queue.
-protocol silica.net.Udp version 3 {
+protocol silica.net.Udp version 4 {
     /// Why a call was refused or failed.
     enum Error : u32 {
         /// No datagram is waiting in the receive queue: wait on `ready`.
@@ -86,4 +86,13 @@ protocol silica.net.Udp version 3 {
 
     /// Read active per-socket UDP and IP options (version 3).
     get_options @9 () -> (options: UdpOptions) error Error;
+
+    /// Configure UDP GSO/GRO batching segment size in bytes (`0` disables,
+    /// `1..=1472` enables coalesced up-to-64-packet ring writes and batched
+    /// receive notifications for QUIC / HTTP/3) (version 4).
+    set_gso @10 (segment_size: u16) -> () error Error;
+
+    /// Query the learned path MTU in bytes for this socket, updated dynamically
+    /// by ICMPv4 Fragmentation Needed and ICMPv6 Packet Too Big (version 4).
+    path_mtu @11 () -> (mtu: u16) error Error;
 }

@@ -27,8 +27,9 @@ pub use client::{
 };
 pub use codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, One, missing};
 pub use message::{
-    Header, ReplyBuf, Status, decode_reply, decode_request, encode_error_reply, encode_message,
-    encode_reply, encode_request, encode_status_reply, refusal, request_ordinal, status_reply,
+    Header, ReplyBuf, Status, decode_reply, decode_request, encode_error_reply,
+    encode_error_reply_raw, encode_message, encode_reply, encode_request, encode_status_reply,
+    refusal, request_ordinal, status_reply,
 };
 
 use core::cell::Cell;

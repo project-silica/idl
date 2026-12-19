@@ -994,8 +994,17 @@ impl Gen<'_> {
         let _ = writeln!(o, "        }};");
         let _ = writeln!(
             o,
-            "        let encoded: ::core::result::Result<usize, {RT}::EncodeError> = match ordinal {{"
+            "        let mut fail: ::core::option::Option<{RT}::Status> = ::core::option::Option::None;"
         );
+        let has_errors = p.methods().any(|m| m.error.is_some());
+        if has_errors {
+            let _ = writeln!(
+                o,
+                "        let mut err_raw: ::core::option::Option<(u8, u64)> = ::core::option::Option::None;"
+            );
+        }
+        let _ = writeln!(o, "        let mut out_len: usize = 0;");
+        let _ = writeln!(o, "        match ordinal {{");
         for m in p.methods() {
             let ord = m.ordinal.value;
             let req = format!("{}Request", camel(&m.name.name));
@@ -1010,9 +1019,9 @@ impl Gen<'_> {
                 let _ = writeln!(o, "                if !({cond}) {{");
                 let _ = writeln!(
                     o,
-                    "                    return {RT}::status_reply(reply.buf(), reply_caps, {ord}, VERSION, {RT}::Status::PermissionDenied);"
+                    "                    fail = ::core::option::Option::Some({RT}::Status::PermissionDenied);"
                 );
-                let _ = writeln!(o, "                }}");
+                let _ = writeln!(o, "                }} else {{");
             }
             let _ = writeln!(
                 o,
@@ -1023,42 +1032,75 @@ impl Gen<'_> {
                 o,
                 "                    ::core::result::Result::Ok({bind}) => {{"
             );
-            if m.error.is_some() {
+            if let Some(err_ident) = &m.error {
+                let width: u8 = match self.p.item(&err_ident.name) {
+                    Some(Item::Enum(en)) => match en.width.as_str() {
+                        "u8" => 1,
+                        "u16" => 2,
+                        "u32" => 4,
+                        _ => 8,
+                    },
+                    _ => 4,
+                };
                 let _ = writeln!(o, "                        match {call} {{");
                 let _ = writeln!(
                     o,
-                    "                            ::core::result::Result::Ok(rep) => rep.encode_message(reply.buf(), reply_caps),"
+                    "                            ::core::result::Result::Ok(rep) => match rep.encode_message(reply.buf(), reply_caps) {{ ::core::result::Result::Ok(n) => out_len = n, ::core::result::Result::Err(_) => fail = ::core::option::Option::Some({RT}::Status::ReplyTooLarge) }},"
                 );
                 let _ = writeln!(
                     o,
-                    "                            ::core::result::Result::Err(err) => {RT}::encode_error_reply(reply.buf(), reply_caps, {ord}, VERSION, &err),"
+                    "                            ::core::result::Result::Err(err) => err_raw = ::core::option::Option::Some(({width}, err.raw() as u64)),"
                 );
                 let _ = writeln!(o, "                        }}");
             } else {
                 let _ = writeln!(
                     o,
-                    "                        {call}.encode_message(reply.buf(), reply_caps)"
+                    "                        match {call}.encode_message(reply.buf(), reply_caps) {{ ::core::result::Result::Ok(n) => out_len = n, ::core::result::Result::Err(_) => fail = ::core::option::Option::Some({RT}::Status::ReplyTooLarge) }}"
                 );
             }
             let _ = writeln!(o, "                    }}");
             let _ = writeln!(
                 o,
-                "                    ::core::result::Result::Err(e) => return {RT}::status_reply(reply.buf(), reply_caps, {ord}, VERSION, {RT}::refusal(e)),"
+                "                    ::core::result::Result::Err(e) => fail = ::core::option::Option::Some({RT}::refusal(e)),"
             );
             let _ = writeln!(o, "                }}");
+            if scope_check_expr(m).is_some() {
+                let _ = writeln!(o, "                }}");
+            }
             let _ = writeln!(o, "            }}");
         }
         let _ = writeln!(
             o,
-            "            _ => return {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, {RT}::Status::UnknownMethod),"
+            "            _ => fail = ::core::option::Option::Some({RT}::Status::UnknownMethod),"
         );
-        let _ = writeln!(o, "        }};");
-        let _ = writeln!(o, "        match encoded {{");
-        let _ = writeln!(o, "            ::core::result::Result::Ok(n) => n,");
+        let _ = writeln!(o, "        }}");
+        if has_errors {
+            let _ = writeln!(
+                o,
+                "        if let ::core::option::Option::Some((w, v)) = err_raw {{"
+            );
+            let _ = writeln!(
+                o,
+                "            return match {RT}::encode_error_reply_raw(reply.buf(), reply_caps, ordinal, VERSION, w, v) {{"
+            );
+            let _ = writeln!(o, "                ::core::result::Result::Ok(n) => n,");
+            let _ = writeln!(
+                o,
+                "                ::core::result::Result::Err(_) => {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, {RT}::Status::ReplyTooLarge),"
+            );
+            let _ = writeln!(o, "            }};");
+            let _ = writeln!(o, "        }}");
+        }
         let _ = writeln!(
             o,
-            "            ::core::result::Result::Err(_) => {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, {RT}::Status::ReplyTooLarge),"
+            "        if let ::core::option::Option::Some(st) = fail {{"
         );
+        let _ = writeln!(
+            o,
+            "            {RT}::status_reply(reply.buf(), reply_caps, ordinal, VERSION, st)"
+        );
+        let _ = writeln!(o, "        }} else {{");
+        let _ = writeln!(o, "            out_len");
         let _ = writeln!(o, "        }}");
         let _ = writeln!(o, "    }}");
         let _ = writeln!(o);

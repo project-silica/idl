@@ -9,7 +9,7 @@
 /// root desktop accessibility tree). On `revoked`, the caller's grant was
 /// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
 /// the preserved service endpoint and recreate their surfaces.
-protocol silica.ui.Compositor version 10 {
+protocol silica.ui.Compositor version 11 {
     scopes {
         /// Create windows (`create_window`). An application holds it only
         /// through a capability minted by `app_grant`, which names the
@@ -321,4 +321,9 @@ protocol silica.ui.Compositor version 10 {
     /// Inject composed IME state (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding)
     /// into the currently focused surface if it enabled `set_text_input` (version 10).
     inject_ime @32 (kind: u32, text: string, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32) -> () error Error requires shell;
+
+    /// Update tamper-proof Capability Shield privacy HUD indicators drawn directly
+    /// by the compositor above all application windows whenever Camera, Microphone,
+    /// or Screen Share grants are active (version 11).
+    set_privacy_indicators @33 (camera: bool, microphone: bool, screen_share: bool) -> () error Error requires shell;
 }

@@ -7,7 +7,7 @@
 /// user's home directory capability; instead it calls `open_file` or `save_file`,
 /// `sessiond` presents a trusted picker UI, and returns only the specific
 /// `silica.fs.File` capability(ies) the user chose.
-protocol silica.session.Picker version 2 {
+protocol silica.session.Picker version 3 {
     scopes {
         /// Request user-selected file capabilities via Open dialog.
         open = 0,
@@ -50,8 +50,24 @@ protocol silica.session.Picker version 2 {
     /// Drain the next user-selected `silica.fs.File` capability from an `open_files_session` (version 2).
     next_picked_file @6 (session: u32) -> (file: cap<Endpoint>, name: string, remaining: u32) error Error requires open;
 
+    /// Metadata customizing a trusted Open/Save dialog (version 3).
+    struct DialogMeta {
+        title: string,
+        accept_label: string,
+        initial_dir: string,
+    }
+
     /// Present a trusted user-consent screen/window share dialog (`getDisplayMedia`),
     /// register an O(1)-revocable Capability Shield grant, and return a live
     /// `silica.ui.Screencast` endpoint scoped strictly to the chosen target (version 2).
     request_screencast @7 (include_outputs: bool, include_windows: bool) -> (stream: endpoint<silica.ui.Screencast>, label: string, grant_id: u64) error Error requires screencast;
+
+    /// Present a trusted Open File dialog with caller-supplied title, accept-button
+    /// label, and optional initial subdirectory hint (`initial_dir` relative to home;
+    /// path traversal rejected) (version 3). Queued per-caller when another dialog is active.
+    open_file_v2 @8 (meta: DialogMeta, mime_types: array<string>) -> (file: cap<Endpoint>, name: string) error Error requires open;
+
+    /// Present a trusted Save File dialog with dialog metadata and optional
+    /// atomic temp-file replacement (`atomic_replace`) (version 3).
+    save_file_v2 @9 (meta: DialogMeta, suggested_name: string, mime_type: string, atomic_replace: bool) -> (file: cap<Endpoint>, name: string) error Error requires save;
 }

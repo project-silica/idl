@@ -5,7 +5,7 @@
 /// Created via `silica.gpu.Device.create_context` and automatically destroyed when
 /// its parent delegation is revoked via `CapNotice`. Command buffers and guest-backed
 /// blob resources live in caller-lent `Frame` capabilities (Move #3: the holder pays).
-protocol silica.gpu.Context version 2 {
+protocol silica.gpu.Context version 3 {
     /// Why a context operation failed.
     enum Error : u32 {
         /// Context or parent device delegation was revoked or refused.
@@ -135,4 +135,13 @@ protocol silica.gpu.Context version 2 {
         map_cache: u32,
         frame: option<cap<Frame>>
     ) error Error;
+
+    /// Verify a client-supplied `silica.gpu.Fence` capability through the
+    /// trusted GPU driver and register `notify` for hardware completion
+    /// (version 3). Eliminates confused-deputy calls to untrusted client
+    /// fence endpoints. Signals `notify` immediately if already completed.
+    import_fence @10 (
+        fence: cap<Endpoint>,
+        notify: cap<Notification>
+    ) -> (already_signaled: bool) error Error;
 }
