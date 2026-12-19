@@ -1,0 +1,67 @@
+// Capability-scoped power, battery, thermal, and CapNotice-bound wake-lock
+// management protocol (`silica.power.Manager`).
+
+/// System power, battery, thermal telemetry, and `CapNotice`-bound wake-locks.
+///
+/// Applications granted `observe` may read AC/battery/thermal state and watch
+/// for power/suspend transitions. Applications granted `wakelock` may acquire
+/// display or system wake-locks bound to a caller-created `Notification`
+/// (`holder`) monitored via kernel `CapNotice`: dropping `holder`, exiting, or
+/// being killed automatically releases the wake-lock with zero leaks.
+protocol silica.power.Manager version 1 {
+    scopes {
+        /// Read battery/AC/thermal status and watch for power changes.
+        observe = 0,
+        /// Acquire `CapNotice`-bound display or system wake-locks.
+        wakelock = 1,
+        /// Update telemetry or trigger suspend/power transitions (supervisor).
+        control = 2,
+    }
+
+    /// Power supply source.
+    enum PowerSource : u32 {
+        unspecified = 0,
+        ac = 1,
+        battery = 2,
+    }
+
+    /// Wake-lock domain.
+    enum WakeKind : u32 {
+        /// Keep display awake (e.g. fullscreen video playback).
+        display = 1,
+        /// Keep CPU/system awake (e.g. active download / audio playback).
+        system = 2,
+    }
+
+    /// Why a call failed.
+    enum Error : u32 {
+        invalid = 1,
+        no_room = 2,
+        unsupported = 3,
+    }
+
+    /// Snapshot of machine power, battery, thermal, and wake-lock state.
+    struct PowerStatus {
+        source: PowerSource,
+        battery_pct: u8,
+        charging: bool,
+        /// Package/board temperature in millidegrees Celsius (`0` if unknown).
+        thermal_mc: i32,
+        /// Total live wake-locks currently held across all callers.
+        active_wakelocks: u32,
+        /// Live display wake-locks currently held.
+        display_wakelocks: u32,
+    }
+
+    /// Read current power, battery, thermal, and wake-lock status.
+    status @1 () -> (status: PowerStatus) error Error requires observe;
+
+    /// Register `note` to be signalled whenever power source, battery level,
+    /// thermal state, or wake-lock state changes.
+    watch @2 (note: cap<Notification>) -> () error Error requires observe;
+
+    /// Acquire a wake-lock of `kind` lasting for as long as `holder` exists.
+    /// Releasing the wake-lock is deleting `holder` (or process exit/kill),
+    /// monitored by the kernel via `CapNotice`.
+    acquire_wakelock @3 (kind: WakeKind, holder: cap<Notification>) -> (lock_id: u64) error Error requires wakelock;
+}

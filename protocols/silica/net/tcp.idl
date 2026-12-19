@@ -55,7 +55,7 @@
 /// it may listen on (`listen=<port>`), or the one peer port it may connect
 /// to (`connect=<port>`), and whether it may connect to any (`connect`). A
 /// port is the owner's to give, never the first claimant's.
-protocol silica.net.Tcp version 7 {
+protocol silica.net.Tcp version 8 {
     /// Why a call was refused.
     enum Error : u32 {
         /// The memory is not a usable frame, or is already added
@@ -136,6 +136,25 @@ protocol silica.net.Tcp version 7 {
         keepidle_s: u32,
         keepintvl_s: u32,
         keepcnt: u32,
+    }
+
+    /// Extended per-connection TCP and IP socket options (version 8).
+    struct TcpOptionsV2 {
+        nodelay: bool,
+        keepalive: bool,
+        keepidle_s: u32,
+        keepintvl_s: u32,
+        keepcnt: u32,
+        rcvbuf_bytes: u32,
+        sndbuf_bytes: u32,
+        reuse_addr: bool,
+        ttl: u8,
+        ipv6_only: bool,
+        dscp_tos: u8,
+        user_timeout_ms: u32,
+        linger_s: i32,
+        dont_fragment: bool,
+        ecn: bool,
     }
 
     /// Dual-stack network status snapshot returned by `inspect_v2` (version 7).
@@ -294,4 +313,10 @@ protocol silica.net.Tcp version 7 {
 
     /// Dual-stack network status snapshot (version 7): requires `observe`.
     inspect_v2 @22 () -> (status: NetStatus) error Error;
+
+    /// Configure full per-connection TCP and IP socket options (version 8).
+    set_options_v2 @23 (connection: u32, options: TcpOptionsV2) -> () error Error;
+
+    /// Read active per-connection TCP and IP socket options (version 8).
+    get_options_v2 @24 (connection: u32) -> (options: TcpOptionsV2) error Error;
 }

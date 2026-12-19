@@ -11,7 +11,7 @@
 /// On `revoked`, the caller's stream/mixer grant was withdrawn. On `peer_gone`,
 /// `audiod` restarted; callers reopen their playback stream on the preserved
 /// service endpoint.
-protocol silica.audio.Mixer version 2 {
+protocol silica.audio.Mixer version 3 {
     scopes {
         /// Open and control playback streams.
         play = 0,
@@ -182,4 +182,13 @@ protocol silica.audio.Mixer version 2 {
     /// Set global microphone capture mute state (version 2).
     /// Idempotent and safe to retry after `cancelled`.
     set_input_mute @14 (muted: bool) -> () error Error requires control;
+
+    /// Register `note` to be signalled whenever an audio output or capture
+    /// device is hotplugged, removed, or the active device changes (version 3).
+    watch_devices @15 (note: cap<Notification>) -> () error Error requires play | capture | control;
+
+    /// Request a low-latency mixing period (`128..=2048` frames, e.g. 128 frames
+    /// = 2.67 ms @ 48 kHz for WebAudio/WebRTC) for an open stream (version 3).
+    /// Returns the actual active period in frames.
+    set_period_frames @16 (stream_id: u32, period_frames: u32) -> (actual_period_frames: u32) error Error requires play | capture;
 }

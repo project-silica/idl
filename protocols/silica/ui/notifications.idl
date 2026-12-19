@@ -7,7 +7,7 @@
 /// kernel capability badge, never self-claimed. The shell holds `shell` to
 /// display banners, track read/dismissed state, toggle Do Not Disturb, and
 /// invoke user-selected notification actions.
-protocol silica.ui.Notifications version 1 {
+protocol silica.ui.Notifications version 2 {
     scopes {
         /// Post and dismiss notifications attributed to this caller's app identity.
         notify = 0,
@@ -53,4 +53,12 @@ protocol silica.ui.Notifications version 1 {
 
     /// Enable or disable Do Not Disturb (suppresses banner popups while preserving history).
     set_dnd @6 (enabled: bool) -> () requires shell;
+
+    /// Register a caller-lent 4 KiB event `ring` and `note` to receive
+    /// caller-scoped notification interaction events (`Clicked` / `Closed`)
+    /// for notifications owned by this caller (version 2).
+    ///
+    /// Each 16-byte record in `ring` packs `[id: u64 LE, kind: u32 LE,
+    /// action_index: u32 LE]` where `kind` is `1` (`Clicked`) or `2` (`Closed`).
+    watch_events @7 (ring: cap<Frame>, note: cap<Notification>) -> () error Error requires notify | shell;
 }
