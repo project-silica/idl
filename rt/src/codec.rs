@@ -409,7 +409,7 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
     /// This decoder without capabilities: a capability index read through
     /// it is [`DecodeError::BadCapIndex`]. Array elements are decoded through
     /// one using [`crate::NoCap`], because they carry no capabilities
-    /// (`spec/IDL_RATIONALE.md` section 6).
+    /// (`spec/IDL.md` section 6).
     pub(crate) fn bytes_only(&self) -> Decoder<'a, 'a, crate::NoCap> {
         Decoder {
             buf: self.buf,

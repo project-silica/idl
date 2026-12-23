@@ -1,5 +1,5 @@
-//! The transport design of `spec/IDL_RATIONALE.md` section 5
-//! (`spec/IDL.md` sections 3 and 5). Capabilities carry an object type that
+//! The transport design of `spec/IDL.md` sections 3
+//! and 5. Capabilities carry an object type that
 //! decoding checks; they are not `Clone` and move into a call; a reply that
 //! exceeds the limits becomes status 4 `reply_too_large`.
 //!

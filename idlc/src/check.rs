@@ -422,7 +422,7 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
     // travel in the message's list in encoding order, and every decoding
     // reads an array's elements without them (section 3), so a protocol
     // declaring one could never send it. A rule of the language, not of
-    // one backend (`spec/IDL_RATIONALE.md` section 6).
+    // one backend (`spec/IDL.md` section 6).
     let fields = p
         .structs()
         .flat_map(|s| s.fields.iter())

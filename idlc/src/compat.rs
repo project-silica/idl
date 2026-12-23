@@ -66,7 +66,7 @@ pub fn check_compat(old: &Protocol, new: &Protocol) -> Vec<Diagnostic> {
 }
 
 /// [`check_compat`] for a retirement, the staged removal allowed before the
-/// first stable release (`spec/ARCHITECTURE.md` section 4, `spec/IDL.md`
+/// first stable release (`spec/SPEC.md` section 3, `spec/IDL.md`
 /// section 4): as well as additive changes, a method may be replaced by
 /// `reserved` at its ordinal (it must be: the ordinal is never used again),
 /// and a struct or enum no longer used may go. Everything else is checked
@@ -407,7 +407,7 @@ fn enumeration(cx: &mut Cx<'_>, o: &Enum, n: &Enum) {
 /// Whether a value of type `ty` can reference a capability (`cap`, `cap<T>`,
 /// `endpoint<P>`), at any depth. An older decoder skips an unknown field's
 /// bytes but not the capabilities they index, so such a field cannot be
-/// appended (`spec/IDL_RATIONALE.md` section 3).
+/// appended (`spec/IDL.md` section 4).
 fn carries_cap(p: &Protocol, ty: &Type, depth: u32) -> bool {
     if depth > 64 {
         return true;

@@ -1,6 +1,5 @@
 //! `silica-idlc check-compat` accepts exactly the additive changes of
-//! `spec/IDL.md` section 4 (as refined by `spec/IDL_RATIONALE.md` section 3)
-//! and rejects every other change with file, line and column; generated
+//! `spec/IDL.md` section 4 and rejects every other change with file, line and column; generated
 //! clients and servers of two versions of one protocol interoperate in both
 //! directions.
 
@@ -591,7 +590,7 @@ fn additive_only() {
 }
 
 /// Before the first stable release a method is retired in stages
-/// (`spec/ARCHITECTURE.md` section 4): the removal itself is checked by
+/// (`spec/SPEC.md` section 3): the removal itself is checked by
 /// `check-compat --retire`, which accepts a method replaced by `reserved`
 /// at its ordinal, and nothing else that is not additive. Before, there was
 /// no such mode: the removal could only bypass the check altogether, and

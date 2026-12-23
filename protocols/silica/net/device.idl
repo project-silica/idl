@@ -1,4 +1,4 @@
-// The network interface class protocol (spec/ARCHITECTURE.md section 7):
+// The network interface class protocol (spec/SPEC.md section 5.3):
 // what every network driver provides to the network stack.
 
 /// A network interface: Ethernet frames out and in.

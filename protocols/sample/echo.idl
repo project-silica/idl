@@ -1,4 +1,4 @@
-// Sample protocol for the M0 exit test (spec/MILESTONES.md, M0): the IDL compiler
+// Sample protocol for the M0 exit test (spec/SPEC.md section 7): the IDL compiler
 // parses it and round-trips every message. It uses every construct of spec/IDL.md.
 
 /// A request/reply protocol used only to test the compiler.
