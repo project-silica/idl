@@ -6,10 +6,10 @@
 //! The generated code depends only on `silica_idl_rt` and `core`, and the
 //! output is a deterministic function of the protocol.
 //!
-//! Capabilities move (`spec/IDL_RATIONALE.md` section 5):
+//! Capabilities move (`spec/IDL.md` section 5):
 //! encoding takes values by value, decoding takes the capability list by
 //! value, and an `array` element type may not carry a capability
-//! (`spec/IDL_RATIONALE.md` section 6).
+//! (`spec/IDL.md` section 6).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

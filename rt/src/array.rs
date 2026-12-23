@@ -10,8 +10,8 @@ use crate::codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 /// view that decodes its elements again when iterated (they were validated
 /// when the array was decoded). Two arrays are equal when their elements are.
 /// Elements carry no capabilities: the language refuses an `array` whose
-/// element type can carry one, for every backend (`spec/IDL.md` section 2,
-/// `spec/IDL_RATIONALE.md` section 6).
+/// element type can carry one, for every backend (`spec/IDL.md` sections 2
+/// and 6).
 pub struct Array<'a, T> {
     repr: Repr<'a, T>,
 }

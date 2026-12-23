@@ -20,6 +20,7 @@ protocol silica.power.Manager version 1 {
 
     /// Power supply source.
     enum PowerSource : u32 {
+        /// Not known: the machine did not say, or nothing here can ask it.
         unspecified = 0,
         ac = 1,
         battery = 2,
@@ -43,7 +44,10 @@ protocol silica.power.Manager version 1 {
     /// Snapshot of machine power, battery, thermal, and wake-lock state.
     struct PowerStatus {
         source: PowerSource,
+        /// Charge in per cent, or 255 where there is no battery or its charge
+        /// is not known.
         battery_pct: u8,
+        /// Whether a battery is known to be charging.
         charging: bool,
         /// Package/board temperature in millidegrees Celsius (`0` if unknown).
         thermal_mc: i32,

@@ -1,5 +1,4 @@
-//! The reference page of a protocol, generated from its source
-//! (`spec/ARCHITECTURE.md` section 17: documentation generated from source).
+//! The reference page of a protocol, generated from its source.
 //!
 //! One Markdown page per protocol: what it is for, every method with its
 //! parameters, results and errors, every type, the failures common to all

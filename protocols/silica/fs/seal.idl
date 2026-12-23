@@ -23,7 +23,7 @@
 /// key (`key`: made from the machine's secret, on no disk), a recovery key
 /// the caller gives, or none at all when the image says the volume is to
 /// be in the clear (`clear=1`).
-protocol silica.fs.Seal version 1 {
+protocol silica.fs.Seal version 2 {
     scopes {
         /// Every method.
         seal = 0,
@@ -69,4 +69,11 @@ protocol silica.fs.Seal version 1 {
     /// Open in place what `seal` made with `tag`; `corrupt`, and the bytes
     /// left as they were, when it is not that.
     open @6 (addr: u64, txg: u64, tag: bytes, ad: u32, len: u32) -> () error Error requires seal;
+
+    /// Open many blocks at once, for a file read from one end to the other
+    /// (version 2): the frame holds one 4096-byte block after another, `blocks`
+    /// a pointer to each as the volume holds pointers (28 bytes: where it lies,
+    /// the transaction, its tag), and nothing is bound to them. `corrupt` when
+    /// any is not what was sealed there: which were opened is not said.
+    open_blocks @7 (blocks: bytes) -> () error Error requires seal;
 }

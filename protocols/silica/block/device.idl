@@ -1,4 +1,4 @@
-// The block device class protocol (spec/ARCHITECTURE.md section 7): what
+// The block device class protocol (spec/SPEC.md section 5.3): what
 // every block driver provides, and what the block server provides again for
 // each partition, so a filesystem cannot tell the two apart.
 
