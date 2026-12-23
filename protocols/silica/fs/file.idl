@@ -114,11 +114,23 @@ protocol silica.fs.File version 4 {
     /// `write` scope and returns `read_only` otherwise.
     lock_range @10 (offset: u64, len: u64, shared: bool, holder: cap<Notification>, wait: bool) -> (held: bool, service: cap<Notification>) error Error requires read | write;
 
-    /// Return a read-only `Frame` capability covering up to `len` bytes from
-    /// `offset` (version 4). Valid bytes start at `frame_offset` inside the
-    /// frame and run for `mapped_len` bytes (`0` at or past EOF). The frame
-    /// holds `READ` rights only; the caller maps it read-only for zero-copy
-    /// access to large immutable or snapshot data (fonts, ICU tables, caches).
+    /// Lend the file's bytes from `offset` on in a frame of the service's own,
+    /// to be mapped read-only (version 4): byte `offset` is at `frame_offset`
+    /// in it, and `mapped_len` bytes follow, up to `len` of them; whoever
+    /// wants more asks from where they end. `invalid` at or past the end of
+    /// the file, and `no_room` where there is no memory for it: read instead.
+    ///
+    /// A piece of the file begins with the frame and fills it, up to the
+    /// file's last page, whose rest is zeros: a program can map the whole
+    /// frame where the piece belongs. Everybody who maps a piece is lent the
+    /// same memory.
+    ///
+    /// The service takes a frame back, which unmaps it, before what is in
+    /// that part of the file changes, when it needs the memory for another,
+    /// and when it ends. Nobody sees old bytes, and nobody can keep the
+    /// service's memory; who still wants the piece asks again. What was in a
+    /// file that is removed cannot be asked for again, so its pieces stay for
+    /// whoever holds them, as far as the service has room.
     map_ro @11 (offset: u64, len: u64) -> (frame: cap<Frame>, frame_offset: u32, mapped_len: u32) error Error requires read;
 
     /// Make changes covering `[offset, offset + len)` durable (version 4).
