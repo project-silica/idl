@@ -12,3 +12,10 @@ version = "0.0.0"
 dependencies = [
  "silica-idl-rt",
 ]
+
+[[package]]
+name = "silica-interfaces"
+version = "0.0.0"
+dependencies = [
+ "silica-idlc",
+]

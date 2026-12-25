@@ -124,6 +124,38 @@ pub fn load(paths: &[PathBuf]) -> Result<Vec<Protocol>, Vec<Diagnostic>> {
     }
 }
 
+/// For a build script: compile `sources`, each a file's path and what it says,
+/// and write the Rust module of every protocol in them where the package finds
+/// it, at `concat!(env!("OUT_DIR"), "/a_b_name.rs")` for `a.b.Name`. An error
+/// in them ends the script, and is shown.
+pub fn build(sources: &[(&str, &str)]) {
+    // The sources are given, so nothing in the package but the script says
+    // whether to run it again.
+    println!("cargo::rerun-if-changed=build.rs");
+    let sources: Vec<_> = sources
+        .iter()
+        .map(|(file, text)| (PathBuf::from(file), text.to_string()))
+        .collect();
+    let written = compile(&sources).and_then(|protocols| {
+        let misplaced: Vec<_> = protocols.iter().filter_map(check::check_location).collect();
+        if !misplaced.is_empty() {
+            return Err(sorted(misplaced));
+        }
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("a build script has OUT_DIR"));
+        for p in &protocols {
+            std::fs::write(out.join(rustgen::file_name(p)), rustgen::rust(p)?)
+                .expect("OUT_DIR can be written");
+        }
+        Ok(())
+    });
+    if let Err(errors) = written {
+        for e in errors {
+            println!("cargo::error={e}");
+        }
+        std::process::exit(1);
+    }
+}
+
 /// Read two versions of one protocol, check each on its own ([`parse()`]) and
 /// then that `new` only adds to `old` ([`compat::check_compat`],
 /// `spec/IDL.md` section 4). Rules that need other files (`endpoint<P>`
