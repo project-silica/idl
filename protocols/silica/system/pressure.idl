@@ -1,4 +1,4 @@
-protocol silica.system.Pressure version 1 {
+protocol silica.system.Pressure version 2 {
     scopes {
         observe = 0,
         lease = 1,
@@ -26,4 +26,6 @@ protocol silica.system.Pressure version 1 {
     release_lease @4 (lease_id: u64) -> () error Error requires lease;
 
     set_level @5 (level: Level) -> () error Error requires control;
+
+    grow @6 (bits: u8) -> (lease_id: u64, low: cap<Untyped>, high: cap<Untyped>) error Error requires lease;
 }
