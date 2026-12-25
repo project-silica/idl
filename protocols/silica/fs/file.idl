@@ -1,4 +1,4 @@
-protocol silica.fs.File version 4 {
+protocol silica.fs.File version 5 {
     scopes {
         read = 0,
         write = 1,
@@ -47,4 +47,6 @@ protocol silica.fs.File version 4 {
     sync_range @12 (offset: u64, len: u64) -> () error Error requires write;
 
     allocate @13 (offset: u64, len: u64) -> () error Error requires write;
+
+    set_modified @14 (modified_ns: u64) -> () error Error requires write;
 }
