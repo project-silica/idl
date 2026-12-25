@@ -1,6 +1,3 @@
-//! The parser accepts the sample protocol and rejects every violation
-//! of the rules of `spec/IDL.md` sections 1 and 2 with file, line and column.
-
 use std::path::{Path, PathBuf};
 
 use idlc::ast::{Item, ObjType, TypeKind, Width};
@@ -29,7 +26,6 @@ fn sample_echo_parses() {
     let p = &ps[0];
     assert_eq!(p.name.to_string(), "sample.Echo");
     assert_eq!(p.version.value, 1);
-    assert!(p.docs[0].starts_with("A request/reply protocol"));
 
     let kinds: Vec<&str> = p
         .items
@@ -57,7 +53,6 @@ fn sample_echo_parses() {
         (e.variants[1].name.name.as_str(), e.variants[1].value.value),
         ("too_many", 2)
     );
-    assert_eq!(e.variants[0].docs, ["No record was given."]);
 
     let rec = p.structs().next().unwrap();
     assert_eq!(rec.fields.len(), 14);
@@ -83,7 +78,6 @@ fn sample_echo_parses() {
     assert_eq!(ms[2].results.len(), 3);
     assert_eq!(p.reserved().next().unwrap().ordinal.value, 4);
 
-    // Positions are real: `echo` is on the line that declares it.
     let src = std::fs::read_to_string(&path).unwrap();
     let line = src
         .lines()
@@ -94,7 +88,6 @@ fn sample_echo_parses() {
     assert_eq!(ms[0].name.span.col, 5);
 }
 
-/// Compile `src` as `t/x.idl`; expect exactly the errors (line, col, message fragment).
 fn rejects(src: &str, want: &[(u32, u32, &str)]) {
     let file = PathBuf::from("t/x.idl");
     let errs = match idlc::compile(&[(file.clone(), src.to_string())]) {
@@ -131,10 +124,6 @@ fn minimal_and_trailing_commas() {
     assert_eq!(p.version.value, 2);
     let p = accepts("protocol t.X version 1 {}");
     assert!(p.items.is_empty());
-    // `////` is a plain comment; `///` text is kept.
-    let p = accepts("//// not doc\n/// Doc.\nprotocol t.X version 1 {}");
-    assert_eq!(p.docs, ["Doc."]);
-    // `reserved` is still a usable method name.
     accepts("protocol t.X version 1 { reserved @1 () -> (); }");
 }
 
@@ -185,8 +174,8 @@ fn syntax_errors_have_positions() {
         &[(1, 22, "64 bits")],
     );
     rejects(
-        "protocol t.X version 1 { /// dangling\n }",
-        &[(2, 2, "expected a method")],
+        "protocol t.X version 1 { ,\n }",
+        &[(1, 26, "expected a method")],
     );
 }
 
@@ -242,7 +231,6 @@ fn names_unique_per_scope() {
         "protocol t.X version 1 { enum E : u8 { a = 0, a = 1 } }",
         &[(1, 47, "enum `E`")],
     );
-    // The same name in different scopes is fine.
     accepts("protocol t.X version 1 { m @1 (a: u8) -> (a: u8); struct S { a: u8 } }");
 }
 
@@ -275,12 +263,6 @@ fn enum_values_and_errors() {
     );
 }
 
-/// No array element carries a capability, at any depth: a rule of the
-/// language, checked for every backend. Capabilities travel in the
-/// message's list in encoding order and every decoding reads array
-/// elements without them (`spec/IDL.md` section 3), so such a protocol
-/// could never send what it declares. Before, only the Rust generator
-/// refused it, and `silica-idlc check` accepted the file.
 #[test]
 fn an_array_element_carries_no_capability() {
     rejects(

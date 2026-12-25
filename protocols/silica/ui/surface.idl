@@ -1,26 +1,4 @@
-// Capability-scoped window surface protocol between an application and the
-// desktop compositor.
-
-/// One capability-scoped window surface owned by a single client.
-///
-/// Pixel buffers live in the client's memory (Move #3: the holder pays): the
-/// client lends a `Frame` read-only via `attach`, draws damaged rectangles into
-/// it, and calls `present`. Input and configure events arrive through a
-/// client-lent shared event ring + notification, lent when the window is
-/// created (`silica.ui.Compositor::create_window`), with zero polling and
-/// zero idle wakeups.
-///
-/// A client that must never show a half-drawn frame lends a second buffer
-/// (`attach_back`, version 3) and alternates: it draws into the buffer the
-/// compositor is not showing and presents it by index. Once `present` returns,
-/// the compositor reads only the presented buffer, so the other one is the
-/// client's to draw into until it is presented again.
-///
-/// On `revoked` or `peer_gone`, the compositor closed the surface or restarted:
-/// the client discards its `Surface` handle, obtains a fresh one from
-/// `silica.ui.Compositor::create_window`, re-attaches its buffers, and repaints.
 protocol silica.ui.Surface version 12 {
-    /// Why a surface request was refused.
     enum Error : u32 {
         bad_memory = 1,
         invalid_size = 2,
@@ -30,18 +8,15 @@ protocol silica.ui.Surface version 12 {
         denied = 6,
     }
 
-    /// Window tiling / presentation state.
     enum Tile : u32 {
         floating = 1,
         left = 2,
         right = 3,
         maximized = 4,
         minimized = 5,
-        /// Fullscreen output presentation with zero corner radius (version 7).
         fullscreen = 6,
     }
 
-    /// Optical glass material role for a client-declared [`MaterialRegion`] (version 7).
     enum MaterialKind : u32 {
         window_sidebar = 1,
         toolbar = 2,
@@ -51,7 +26,6 @@ protocol silica.ui.Surface version 12 {
         hud = 6,
     }
 
-    /// Surface-local glass backdrop region rendered by the compositor material service (version 7).
     struct MaterialRegion {
         x: i32,
         y: i32,
@@ -61,7 +35,6 @@ protocol silica.ui.Surface version 12 {
         kind: MaterialKind,
     }
 
-    /// Pointer cursor shape requested by a surface (CSS Basic UI / Servo full cursor set).
     enum Cursor : u32 {
         default = 1,
         text = 2,
@@ -101,7 +74,6 @@ protocol silica.ui.Surface version 12 {
         none = 36,
     }
 
-    /// Rectangle in surface-local pixels.
     struct Rect {
         x: i32,
         y: i32,
@@ -109,167 +81,60 @@ protocol silica.ui.Surface version 12 {
         height: u32,
     }
 
-    /// Lend a read-only BGRA8888 pixel frame backing this surface (buffer `0`).
-    /// Drops any back buffer lent with `attach_back`: its geometry is gone.
-    ///
-    /// The compositor decides the size: `width` and `height` must equal the
-    /// size of the `Configure` last acknowledged with `ack_configure`, else
-    /// `invalid_size` and the buffers already lent stay in place.
-    /// A window is never shown, or hit by input, outside what its buffer draws.
-    /// Idempotent and safe to retry after `cancelled`; re-call on a new surface after `peer_gone`.
     attach @1 (pixels: cap<Frame>, width: u32, height: u32, stride: u32) -> () error Error;
 
-    /// Retired in version 5 for `present`, which also says which state the
-    /// frame was drawn for.
     reserved @2;
 
-    /// Retired in version 6 for `set_window_title`: an application no longer
-    /// names its own identity; the compositor knows it from the capability
-    /// the window was created through (`silica.ui.Compositor::app_grant`).
     reserved @3;
 
-    /// Retired in version 7 for `set_regions`, which carries drag, control, and
-    /// typed material regions as one coherent geometry declaration.
     reserved @4;
 
-    /// Retired in version 6: the event ring and its notification are lent
-    /// when the window is created (`silica.ui.Compositor::create_window`), so
-    /// no window exists that the compositor cannot tell the state of, or learn
-    /// the end of its client from.
     reserved @5;
 
-    /// Accept the `Configure` with `serial`: its size is the one the next
-    /// `attach` must use. `outside` for a serial never sent, or older than
-    /// one already acknowledged.
-    /// Idempotent and safe to retry after `cancelled`.
     ack_configure @6 (serial: u64) -> () error Error;
 
-    /// Request a window tiling transition or window close (hairline chrome buttons).
-    /// Safe to retry for tiling; `close = true` is terminal once processed.
     request_action @7 (tile: Tile, close: bool) -> () error Error;
 
-    /// Retired in version 7 for `set_a11y_tree`: clients push serialized trees
-    /// in a lent frame so the compositor never makes blocking calls into clients.
     reserved @8;
 
-    /// Set the pointer cursor shape shown while the pointer is over or captured
-    /// by this surface.
-    /// Idempotent and safe to retry after `cancelled`.
     set_cursor @9 (cursor: Cursor) -> () error Error;
 
-    /// Store UTF-8 text in the desktop clipboard: up to 4096 bytes, longer
-    /// text is refused whole (`invalid_size`), never cut. Accepted
-    /// only while this surface has input focus (`denied` otherwise).
-    /// Idempotent and safe to retry after `cancelled`.
     clipboard_set @10 (text: string) -> () error Error;
 
-    /// Read UTF-8 text from the desktop clipboard. Accepted only while this
-    /// surface has input focus (`denied` otherwise).
-    /// Idempotent and safe to retry after `cancelled`.
     clipboard_get @11 () -> (text: string) error Error;
 
-    /// Lend a second read-only BGRA8888 frame (buffer `1`) with the geometry of
-    /// the last `attach` (`not_attached` before one; `bad_memory` when it is
-    /// smaller than `stride * height * 4` bytes). Replaces a previous back buffer;
-    /// when buffer `1` is the one shown, the new frame is shown from then on.
-    /// Idempotent and safe to retry after `cancelled`; re-call after every `attach`.
     attach_back @12 (pixels: cap<Frame>) -> () error Error;
 
-    /// Show the frame in `buffer`, drawn for the `Configure` with serial
-    /// `drawn_for` (version 5; replaces `commit`), and optionally signal
-    /// `frame_done` when it has been composited.
-    ///
-    /// `buffer` names the buffer holding the frame: `0` the one lent by
-    /// `attach`, `1` the one lent by `attach_back` (`not_attached` when there
-    /// is none; `outside` for any other value). When the call returns, the
-    /// compositor reads only `buffer` until the next `present`. `damage` is
-    /// relative to the frame shown before, whichever buffer held it.
-    ///
-    /// `drawn_for` is the serial of the latest `Configure` the client applied
-    /// before drawing: every change of size, focus, theme, tile or scale
-    /// sends a new one, so the compositor knows whether what it shows
-    /// reflects the window's current state (`silica.ui.Compositor.settled`).
-    /// `outside` for a serial never sent to this surface.
-    /// Idempotent and safe to retry after `cancelled`.
     present @13 (damage: array<Rect>, frame_done: option<cap<Notification>>, buffer: u32, drawn_for: u64) -> () error Error;
 
-    /// Set the window title shown in its title bar, the Dock and the app
-    /// switcher (version 6). The application the window belongs to is not the
-    /// caller's to say: it is the one its `Compositor` capability was granted
-    /// for.
-    /// Idempotent and safe to retry after `cancelled`.
     set_window_title @14 (title: string) -> () error Error;
 
-    /// Declare bounded surface-local geometry regions (version 7; replaces
-    /// `set_glass_regions`):
-    /// - `drag`: regions where primary-button drag moves the window (unless
-    ///   inside `controls`).
-    /// - `controls`: client-owned header controls (compositor routes pointer
-    ///   input straight to the client instead of starting a window drag).
-    /// - `material`: typed glass backdrop regions rendered by the compositor's
-    ///   linear-light material service under the client's translucent pixels.
-    ///
-    /// Idempotent and safe to retry after `cancelled`.
     set_regions @15 (drag: array<Rect>, controls: array<Rect>, material: array<MaterialRegion>) -> () error Error;
 
-    /// Push this surface's serialized accessibility tree in a read-only lent
-    /// `Frame` (`len` bytes, monotonically increasing `generation`) (version 7;
-    /// replaces `set_a11y`). Guarantee: the compositor never makes blocking IPC
-    /// calls into clients; `A11y::perform` is delivered asynchronously as an
-    /// edge event in the surface's event ring.
-    /// Idempotent and safe to retry after `cancelled`.
     set_a11y_tree @16 (tree: cap<Frame>, len: u32, generation: u64) -> () error Error;
 
-    /// Offer typed clipboard data backed by a caller-lent read-only `Frame` (`len` bytes)
-    /// advertising one or more MIME types (e.g. `text/plain`, `text/uri-list`, `image/png`).
-    /// Accepted only while this surface has input focus (`denied` otherwise) (version 8).
     clipboard_offer @17 (mime_types: array<string>, payload: cap<Frame>, len: u32) -> () error Error;
 
-    /// Query the MIME types currently offered by the focus-gated desktop clipboard (version 8).
     clipboard_types @18 () -> (mime_types: array<string>) error Error;
 
-    /// Read the current clipboard payload for `mime_type` into a caller-lent writable `Frame`
-    /// (Move 3: the reader pays for the receive buffer). Focus-gated (`denied` otherwise) (version 8).
     clipboard_read @19 (mime_type: string, dst: cap<Frame>) -> (len: u32) error Error;
 
-    /// Start a drag-and-drop session carrying typed data in `payload` (`len` bytes) while
-    /// this surface holds an active primary pointer grab (`denied` otherwise) (version 8).
     start_drag @20 (mime_types: array<string>, payload: cap<Frame>, len: u32) -> () error Error;
 
-    /// Publish IME text-input cursor anchor and surrounding context for composed input
-    /// (preedit/commit events arrive on the event ring) (version 8).
     set_text_input @21 (enabled: bool, cursor_x: i32, cursor_y: i32, cursor_h: u32, surrounding: string) -> () error Error;
 
-    /// Set a custom RGBA8888 client cursor bitmap (up to 64x64) with logical hotspot (version 9).
     set_custom_cursor @22 (pixels: cap<Frame>, width: u32, height: u32, hotspot_x: i32, hotspot_y: i32) -> () error Error;
 
-    /// Query MIME types offered by the active drag-and-drop session currently targeting
-    /// this surface (`denied` if no drag is targeting this surface) (version 9).
     drag_types @23 () -> (mime_types: array<string>) error Error;
 
-    /// Read the active drag-and-drop payload for `mime_type` into a caller-lent writable
-    /// `Frame` (`denied` unless a drag entered or dropped on this surface) (version 9).
     drag_read @24 (mime_type: string, dst: cap<Frame>) -> (len: u32) error Error;
 
-    /// Report whether this surface accepts the active drag-and-drop offer (version 9).
     drag_accept @25 (accepted: bool) -> () error Error;
 
-    /// Read the latest IME preedit or commit UTF-8 text into a caller-lent writable `Frame`
-    /// (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding) (version 9).
     ime_read @26 (dst: cap<Frame>) -> (kind: u32, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32, len: u32) error Error;
 
-    /// Attach a zero-copy exported `silica.gpu.Buffer` capability into buffer slot `slot`
-    /// (`0` or `1`, matching `present`) with dimensions `width` x `height`, row stride `stride`
-    /// (in bytes), and Virtio/Vulkan pixel format `format` (version 10).
-    /// When the compositor has an active hardware GPU backend, presenting `slot` composites
-    /// or scans out directly from the GPU buffer without CPU copies; if running in CPU
-    /// fallback mode, the compositor maps the buffer's `Frame` (when mappable) cleanly.
     attach_gpu_buffer @27 (buffer: cap<Endpoint>, width: u32, height: u32, stride: u32, format: u32, slot: u32) -> () error Error;
 
-    /// Present a GPU-attached buffer slot with optional explicit synchronization
-    /// (`acquire_fence` waited before scanout/compositing; `release_note`
-    /// signalled once the previously displayed buffer is no longer in use)
-    /// (version 11).
     present_gpu @28 (
         damage: array<Rect>,
         frame_done: option<cap<Notification>>,
@@ -279,49 +144,17 @@ protocol silica.ui.Surface version 12 {
         release_note: option<cap<Notification>>
     ) -> () error Error;
 
-    /// Request or release pointer lock for relative pointer motion (WebGL /
-    /// 3D / FPS apps) (version 11). Accepted only while this surface holds
-    /// input focus (`denied` otherwise); pressing Escape or losing focus
-    /// releases the lock unconditionally.
     lock_pointer @29 (locked: bool) -> () error Error;
 
-    /// Offer one MIME representation to the focus-gated clipboard without
-    /// clobbering other MIME types unless `clear_others` is true (version 11).
-    /// Supports per-MIME payloads up to 64 MiB total across active MIME types.
     clipboard_offer_mime @30 (mime_type: string, payload: cap<Frame>, len: u32, clear_others: bool) -> () error Error;
 
-    /// Apply an incremental accessibility tree delta patch against
-    /// `base_generation` producing `new_generation` (version 11), avoiding
-    /// O(N) full-tree re-serialization for large web documents.
     patch_a11y_tree @31 (patch: cap<Frame>, len: u32, base_generation: u64, new_generation: u64) -> () error Error;
 
-    /// Offer lazy multi-MIME clipboard data without eagerly copying payloads
-    /// into compositor memory (Move #3: holder pays) (version 12).
-    /// Focus-gated (`denied` otherwise). When a pasting surface requests one of
-    /// `mime_types`, the compositor writes `(request_id: u64, mime_len: u32,
-    /// mime_bytes: [u8; 128])` at offset 0 of `ring` and signals `request_note`,
-    /// never stalling the compositor.
     clipboard_offer_lazy @32 (mime_types: array<string>, request_note: cap<Notification>, ring: cap<Frame>) -> () error Error;
 
-    /// Request a clipboard MIME payload into caller-lent writable `dst`
-    /// (version 12). Focus-gated (`denied` otherwise).
-    /// If the active clipboard is eager, copies immediately, signals `done`,
-    /// and returns `(request_id: 0, immediate_len)`. If the active clipboard is
-    /// lazy, dispatches an asynchronous request to the offering surface and
-    /// returns `(request_id > 0, 0)`; `done` is signalled once `clipboard_fulfill`
-    /// completes or the source disconnects.
     clipboard_paste_lazy @33 (mime_type: string, dst: cap<Frame>, done: cap<Notification>) -> (request_id: u64, immediate_len: u32) error Error;
 
-    /// Fulfill a pending lazy clipboard paste request `request_id` (version 12).
-    /// Accepted only from the active lazy source surface (`denied` otherwise).
-    /// When `payload` is `some(frame)`, the compositor copies `len` bytes
-    /// directly from `frame` into the paster's `dst` frame (zero compositor
-    /// heap buffering, up to 64 MiB) and signals the paster's `done`
-    /// notification; `none` declines the request cleanly.
     clipboard_fulfill @34 (request_id: u64, payload: option<cap<Frame>>, len: u32) -> () error Error;
 
-    /// Query completion status and byte length of a pending lazy clipboard
-    /// paste `request_id` (version 12). Returns `closed` if the source
-    /// declined, disconnected, or was replaced.
     clipboard_paste_status @35 (request_id: u64) -> (done: bool, len: u32) error Error;
 }

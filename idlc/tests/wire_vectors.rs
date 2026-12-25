@@ -1,8 +1,3 @@
-//! The known-answer vectors of `spec/IDL.md` section 3.1. Each value encodes to
-//! exactly the vector's bytes, and each vector decodes to exactly the value.
-//! The bytes below are copied from the spec text; never regenerate them from
-//! the encoder. Where this file and the code disagree, the code is wrong.
-
 use silica_idl_rt::{Array, CallError, CapList, Capability, Header, Status, TransportError};
 
 include!(concat!(env!("OUT_DIR"), "/sample_echo.rs"));
@@ -15,35 +10,27 @@ use echo::{
 #[derive(Clone, Debug, PartialEq)]
 struct Cap(u32, &'static str);
 
-/// It reports its object type: a `cap<T>` or `endpoint<P>` takes only a
-/// capability known to be its type.
 impl Capability for Cap {
     fn object_type(&self) -> Option<&str> {
         Some(self.1)
     }
 }
 
-/// V1, `echo` request, `data` = "hi".
 const V1: [u8; 26] = [
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00,
     0x06, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x68, 0x69,
 ];
 
-/// V2, `echo` reply, status `ok`, `data` empty: the field holds its
-/// default, so the list ends before it.
 const V2: [u8; 20] = [
     0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00,
 ];
 
-/// V2 as an encoder that writes trailing defaults sends it (one older
-/// than the rule): it still decodes to the same value.
 const V2_WRITTEN_OUT: [u8; 24] = [
     0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
     0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// V3, `echo_records` request with one `Record`.
 const V3: [u8; 94] = [
     0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x4e, 0x00, 0x00, 0x00,
     0x4a, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x01, 0x01, 0x12, 0x56,
@@ -53,25 +40,21 @@ const V3: [u8; 94] = [
     0x78, 0x00, 0x00, 0x00, 0x00, 0x01, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,
 ];
 
-/// V4, `echo_records` reply, status `error`, `EchoError.empty`.
 const V4: [u8; 24] = [
     0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
     0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
 ];
 
-/// V5, `echo_caps` request, capabilities 0, present 1, 2.
 const V5: [u8; 24] = [
     0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
     0x04, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02,
 ];
 
-/// V6, `echo_caps` reply, status `ok`, capability 0, absent, capability 1.
 const V6: [u8; 23] = [
     0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
     0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 ];
 
-/// V7, reply to ordinal 9, status `unknown_method`.
 const V7: [u8; 16] = [
     0x09, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -97,7 +80,6 @@ fn v3_record() -> Record<'static> {
     }
 }
 
-/// Encodes with `f` and checks the bytes and the capability list.
 fn encodes_to(
     name: &str,
     want: &[u8],
@@ -130,14 +112,12 @@ fn known_answer_vectors() {
     let [c0, c1, c2] = [Cap(100, "Frame"), Cap(101, "Endpoint"), Cap(102, "Thread")];
     assert_eq!(echo::VERSION, 1, "the vectors use sender version 1");
 
-    // V1.
     let v1 = EchoRequest { data: b"hi" };
     encodes_to("V1", &V1, &[], |b, c| {
         v1.clone().encode_message(b, c).unwrap()
     });
     assert_eq!(EchoRequest::decode_message(&V1, none.clone()), Ok(v1));
 
-    // V2.
     let v2 = EchoReply { data: b"" };
     encodes_to("V2", &V2, &[], |b, c| {
         v2.clone().encode_message(b, c).unwrap()
@@ -148,7 +128,6 @@ fn known_answer_vectors() {
         Ok(v2)
     );
 
-    // V3.
     let v3 = EchoRecordsRequest {
         records: Array::new(&rec),
     };
@@ -161,7 +140,6 @@ fn known_answer_vectors() {
     assert_eq!(back, vec![v3_record()], "V3 record values");
     assert_eq!(back[0].tags.iter().collect::<Vec<_>>(), V3_TAGS.to_vec());
 
-    // V4.
     encodes_to("V4", &V4, &[], |b, c| {
         silica_idl_rt::encode_error_reply(b, c, 2, echo::VERSION, &EchoError::Empty).unwrap()
     });
@@ -170,7 +148,6 @@ fn known_answer_vectors() {
         Err(CallError::Error(EchoError::Empty))
     );
 
-    // V5: three capabilities transferred.
     let v5 = EchoCapsRequest {
         frame: c0.clone(),
         peer: Some(c1.clone()),
@@ -185,7 +162,6 @@ fn known_answer_vectors() {
         Ok(v5)
     );
 
-    // V6: two capabilities transferred.
     let v6 = EchoCapsReply {
         frame: c0.clone(),
         peer: None,
@@ -200,7 +176,6 @@ fn known_answer_vectors() {
         Ok(v6)
     );
 
-    // V7.
     encodes_to("V7", &V7, &[], |b, c| {
         silica_idl_rt::encode_status_reply(b, c, 9, echo::VERSION, Status::UnknownMethod).unwrap()
     });
@@ -209,7 +184,6 @@ fn known_answer_vectors() {
         (h.ordinal, h.reply, h.status, h.version, h.payload_len),
         (9, true, Status::UnknownMethod, 1, 0)
     );
-    // The same status on a known method's reply surfaces as a transport error.
     let mut v7_echo = V7;
     v7_echo[0] = 1;
     assert_eq!(

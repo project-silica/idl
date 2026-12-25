@@ -1,11 +1,3 @@
-//! Generates the Rust module of every protocol under `../protocols` into
-//! `OUT_DIR`, so the tests compile and exercise generated code
-//! (`tests/round_trip.rs`), and of every version of the skew fixture under
-//! `tests/versions/<v>` into `OUT_DIR/versions/<v>` (`tests/versioning.rs`),
-//! and of the transport fixture `tests/transport` into `OUT_DIR/transport`
-//! (`tests/transport.rs`).
-//! Uses the compiler's own sources.
-
 #[path = "src/lib.rs"]
 #[allow(dead_code, unused_imports)]
 mod idlc;
@@ -27,7 +19,6 @@ fn idl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Compiles every protocol under `dir` and writes its Rust module to `out`.
 fn generate(dir: &Path, out: &Path) {
     println!("cargo::rerun-if-changed={}", dir.display());
     let mut files = Vec::new();

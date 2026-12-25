@@ -1,73 +1,37 @@
-// Trusted user-mediated file picker (powerbox) protocol (`silica.session.Picker`).
-
-/// Trusted powerbox file picker hosted by `sessiond` (Six Moves #4: scope
-/// authority to one component).
-///
-/// An application asking the user to open or save a file never receives the
-/// user's home directory capability; instead it calls `open_file` or `save_file`,
-/// `sessiond` presents a trusted picker UI, and returns only the specific
-/// `silica.fs.File` capability(ies) the user chose.
 protocol silica.session.Picker version 3 {
     scopes {
-        /// Request user-selected file capabilities via Open dialog.
         open = 0,
-        /// Request a user-selected writable file capability via Save dialog.
         save = 1,
-        /// Request a user-consented screen or window share (`silica.ui.Screencast`) (version 2).
         screencast = 2,
     }
 
-    /// Why a picker request did not return a file.
     enum Error : u32 {
-        /// The user dismissed or canceled the picker dialog.
         cancelled = 1,
-        /// No active desktop session or user home volume is mounted.
         unavailable = 2,
-        /// Invalid MIME filter or suggested filename.
         invalid = 3,
     }
 
-    /// Present a trusted Open File dialog filtered by `mime_types` (empty = any).
-    /// Returns the chosen `silica.fs.File` capability handle and its basename.
     open_file @1 (mime_types: array<string>) -> (file: cap<Endpoint>, name: string) error Error requires open;
 
-    /// Present a trusted Save File dialog pre-populated with `suggested_name`.
-    /// Returns a writable `silica.fs.File` capability and the chosen basename.
     save_file @2 (suggested_name: string, mime_type: string) -> (file: cap<Endpoint>, name: string) error Error requires save;
 
-    /// Present a trusted multi-file Open dialog returning up to four `silica.fs.File`
-    /// capabilities (`names` parallels the present files).
     open_files @3 (mime_types: array<string>) -> (file0: option<cap<Endpoint>>, file1: option<cap<Endpoint>>, file2: option<cap<Endpoint>>, file3: option<cap<Endpoint>>, names: array<string>) error Error requires open;
 
-    /// Present a trusted Open Directory dialog (`<input webkitdirectory>`), returning a
-    /// read-only `silica.fs.Directory` capability rooted at the user-selected directory (version 2).
     open_directory @4 () -> (dir: cap<Endpoint>, name: string) error Error requires open;
 
-    /// Present a trusted unlimited multi-file Open dialog; returns a session id and
-    /// total selected file count to be drained via `next_picked_file` (version 2).
     open_files_session @5 (mime_types: array<string>) -> (session: u32, count: u32) error Error requires open;
 
-    /// Drain the next user-selected `silica.fs.File` capability from an `open_files_session` (version 2).
     next_picked_file @6 (session: u32) -> (file: cap<Endpoint>, name: string, remaining: u32) error Error requires open;
 
-    /// Metadata customizing a trusted Open/Save dialog (version 3).
     struct DialogMeta {
         title: string,
         accept_label: string,
         initial_dir: string,
     }
 
-    /// Present a trusted user-consent screen/window share dialog (`getDisplayMedia`),
-    /// register an O(1)-revocable Capability Shield grant, and return a live
-    /// `silica.ui.Screencast` endpoint scoped strictly to the chosen target (version 2).
     request_screencast @7 (include_outputs: bool, include_windows: bool) -> (stream: endpoint<silica.ui.Screencast>, label: string, grant_id: u64) error Error requires screencast;
 
-    /// Present a trusted Open File dialog with caller-supplied title, accept-button
-    /// label, and optional initial subdirectory hint (`initial_dir` relative to home;
-    /// path traversal rejected) (version 3). Queued per-caller when another dialog is active.
     open_file_v2 @8 (meta: DialogMeta, mime_types: array<string>) -> (file: cap<Endpoint>, name: string) error Error requires open;
 
-    /// Present a trusted Save File dialog with dialog metadata and optional
-    /// atomic temp-file replacement (`atomic_replace`) (version 3).
     save_file_v2 @9 (meta: DialogMeta, suggested_name: string, mime_type: string, atomic_replace: bool) -> (file: cap<Endpoint>, name: string) error Error requires save;
 }

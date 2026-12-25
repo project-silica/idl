@@ -1,8 +1,3 @@
-//! The M0 exit test (`spec/SPEC.md` section 7): every message of the
-//! sample protocol round-trips through the generated encode and decode with
-//! equal values, also through the generated client, `dispatch` and server;
-//! malformed input (`spec/IDL.md` section 3) is rejected, never a panic.
-
 use std::convert::Infallible;
 use std::path::Path;
 
@@ -17,19 +12,15 @@ use echo::{
     EchoRequest, Kind, Record,
 };
 
-/// Stand-in capability: the tests only need it to be cloned and compared.
 #[derive(Clone, Debug, PartialEq)]
 struct Cap(u32, &'static str);
 
-/// It reports its object type: a `cap<T>` or `endpoint<P>` takes only a
-/// capability known to be its type.
 impl Capability for Cap {
     fn object_type(&self) -> Option<&str> {
         Some(self.1)
     }
 }
 
-/// The sample provider: echoes everything; refuses an empty record list.
 struct EchoServer;
 
 impl echo::Server<Cap> for EchoServer {
@@ -53,12 +44,6 @@ impl echo::Server<Cap> for EchoServer {
     }
 }
 
-/// A request carrying an enum value the provider's version does not know is
-/// answered `unknown_field` with nothing done, as one carrying a field it
-/// does not know is (`spec/IDL.md` section 4): the provider cannot honour
-/// what it was asked. Before, the value reached the server as `Unknown`,
-/// for each server to remember to refuse. A reply carrying one still
-/// decodes to `Unknown`: a caller tolerates a newer provider's answer.
 #[test]
 fn a_request_with_an_unknown_enum_value_is_refused() {
     let recs = records();
@@ -85,7 +70,6 @@ fn a_request_with_an_unknown_enum_value_is_refused() {
     );
 }
 
-/// A transport that hands the request straight to `dispatch`.
 struct Loopback(EchoServer);
 
 impl Transport<Cap> for Loopback {
@@ -160,8 +144,6 @@ fn caps(n: u32) -> [Cap; 3] {
     ]
 }
 
-/// [`records`] with the second one's kind known: what a request may carry
-/// (one with a kind the provider does not know is refused).
 fn known_records() -> [Record<'static>; 2] {
     let [a, b] = records();
     [
@@ -173,8 +155,6 @@ fn known_records() -> [Record<'static>; 2] {
     ]
 }
 
-/// Every request and reply message of the protocol, encoded, with how many
-/// capabilities it carries.
 fn all_messages() -> Vec<(&'static str, Vec<u8>, CapList<Cap>)> {
     let recs = records();
     let known = known_records();
@@ -230,7 +210,6 @@ fn all_messages() -> Vec<(&'static str, Vec<u8>, CapList<Cap>)> {
     out
 }
 
-/// Decodes `msg` as whichever message it is; `Ok` only if it decodes fully.
 fn decode_any(name: &str, msg: &[u8], caps: &CapList<Cap>) -> Result<(), String> {
     match name {
         "echo request" => EchoRequest::decode_message(msg, caps.clone())
@@ -271,7 +250,6 @@ fn echo_round_trip() {
     let recs = records();
     let [c0, c1, c2] = caps(1);
 
-    // Requests: encode, decode, equal.
     let req = EchoRequest {
         data: b"\x00bytes\xff",
     };
@@ -287,7 +265,6 @@ fn echo_round_trip() {
         Ok(req.clone())
     );
 
-    // A request with a kind the provider does not know is refused.
     let req = EchoRecordsRequest {
         records: Array::new(&recs),
     };
@@ -334,7 +311,6 @@ fn echo_round_trip() {
         Ok(req.clone())
     );
 
-    // Replies: ok, error, and the two status replies.
     let rep = EchoReply { data: b"" };
     let n = rep.clone().encode_message(&mut buf, &mut cl).unwrap();
     assert_eq!(EchoReply::decode_message(&buf[..n], cl.clone()), Ok(rep));
@@ -377,7 +353,6 @@ fn echo_round_trip() {
         );
     }
 
-    // Encoding is canonical: decoding and encoding again gives the same bytes.
     for (name, msg, cl) in all_messages() {
         let mut again = [0u8; silica_idl_rt::MAX_MESSAGE];
         let mut cl2 = CapList::new();
@@ -401,11 +376,8 @@ fn echo_round_trip() {
         assert_eq!(cl2, cl, "{name} capabilities");
     }
 
-    // End to end: generated client -> transport -> dispatch -> server.
     let mut client: echo::Client<Loopback, Cap> = echo::Client::from(Loopback(EchoServer));
     assert_eq!(client.echo(b"ping"), Ok(EchoReply { data: b"ping" }));
-    // Known kinds only: a request with an unknown one is refused
-    // (`a_request_with_an_unknown_enum_value_is_refused`).
     let got = client.echo_records(Array::new(&recs[..1])).unwrap();
     assert_eq!(got.records, Array::new(&recs[..1]));
     assert_eq!(
@@ -433,7 +405,6 @@ fn echo_round_trip() {
         }
     );
 
-    // Reserved and unknown ordinals answer `unknown_method`.
     let mut server = EchoServer;
     let empty: CapList<Cap> = CapList::new();
     for ordinal in [4u32, 5, u32::MAX] {
@@ -458,13 +429,11 @@ fn rejects_truncated() {
     for (name, msg, cl) in all_messages() {
         decode_any(name, &msg, &cl).unwrap_or_else(|e| panic!("{name} does not decode: {e}"));
         for k in 0..msg.len() {
-            // Cut short as it arrives.
             let cut = &msg[..k];
             assert!(
                 decode_any(name, cut, &cl).is_err(),
                 "{name} cut to {k} bytes decodes"
             );
-            // Cut short with a header claiming the shorter length.
             if k >= silica_idl_rt::HEADER_LEN {
                 let mut fixed = cut.to_vec();
                 header_payload_len(&mut fixed);
@@ -472,7 +441,6 @@ fn rejects_truncated() {
                     decode_any(name, &fixed, &cl).is_err(),
                     "{name} cut to {k} bytes with a matching header decodes"
                 );
-                // A provider answers a cut request with `malformed_request`.
                 if name.ends_with("request") {
                     let mut rcl = CapList::new();
                     let n = echo::dispatch(&mut server, &fixed, cl.clone(), &mut reply, &mut rcl);
@@ -481,7 +449,6 @@ fn rejects_truncated() {
                 }
             }
         }
-        // One byte too many in the payload is rejected too.
         let mut long = msg.clone();
         long.push(0);
         header_payload_len(&mut long);
@@ -492,9 +459,6 @@ fn rejects_truncated() {
     }
 }
 
-/// The record list request with one record, and the offset of the record's
-/// `flag` byte: header 16, list length 4, array count 4, record list length
-/// 4, `kind` 1.
 fn one_record_request() -> (Vec<u8>, usize) {
     let recs = records();
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
@@ -519,7 +483,6 @@ fn rejects_malformed() {
         m
     };
 
-    // Header.
     assert_eq!(
         decode(&with(0, 1)),
         Err(DecodeError::Unexpected),
@@ -553,7 +516,6 @@ fn rejects_malformed() {
         Err(DecodeError::BadHeader),
         "payload length"
     );
-    // The sender's version is informational.
     assert_eq!(decode(&with(8, 99)), Ok(()));
     let mut reply = with(4, 1);
     reply[6] = 4;
@@ -574,7 +536,6 @@ fn rejects_malformed() {
     let big = vec![0u8; silica_idl_rt::MAX_MESSAGE + 1];
     assert_eq!(decode(&big), Err(DecodeError::TooLarge));
 
-    // Values.
     assert_eq!(decode(&with(flag, 2)), Err(DecodeError::BadBool));
     let name_at = flag + 1 + 1 + 2 + 4 + 8 + 1 + 2 + 4 + 8 + 4;
     assert_eq!(good[name_at], b'f', "name starts here");
@@ -582,16 +543,13 @@ fn rejects_malformed() {
     let parent_tag = good.len() - 9;
     assert_eq!(good[parent_tag], 1, "parent is present");
     assert_eq!(decode(&with(parent_tag, 2)), Err(DecodeError::BadOption));
-    // An array count larger than the bytes that remain, before any loop.
     let mut count = good.clone();
     count[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(decode(&count), Err(DecodeError::Truncated));
-    // A field list longer than its parent.
     let mut list = good.clone();
     list[16..20].copy_from_slice(&0x1000u32.to_le_bytes());
     assert_eq!(decode(&list), Err(DecodeError::Truncated));
 
-    // Capabilities: in encoding order, each referenced exactly once, at most 4.
     let [c0, c1, c2] = caps(1);
     let mut buf = [0u8; silica_idl_rt::MAX_MESSAGE];
     let mut cl: CapList<Cap> = CapList::new();
@@ -603,7 +561,6 @@ fn rejects_malformed() {
     .encode_message(&mut buf, &mut cl)
     .unwrap();
     let msg = buf[..n].to_vec();
-    // Payload: list length 4, frame index, option tag, peer index, any index.
     assert_eq!(&msg[20..], &[0, 1, 1, 2]);
     let decode_caps =
         |m: &[u8], c: &CapList<Cap>| EchoCapsRequest::decode_message(m, c.clone()).map(drop);
@@ -635,7 +592,6 @@ fn rejects_malformed() {
         "at most 4"
     );
 
-    // A provider answers garbage with `malformed_request`, never panics.
     let mut server = EchoServer;
     let mut out = [0u8; silica_idl_rt::MAX_MESSAGE];
     for bad in [
@@ -648,7 +604,6 @@ fn rejects_malformed() {
         let mut rcl = CapList::new();
         let n = echo::dispatch(&mut server, bad, cl.clone(), &mut out, &mut rcl);
         let h = silica_idl_rt::Header::decode(&out[..n]).unwrap_or_else(|_| {
-            // Too short to carry an ordinal: the reply's ordinal is 0.
             assert!(bad.len() < 4);
             silica_idl_rt::Header {
                 ordinal: 0,
@@ -708,9 +663,6 @@ fn generator_rejects_reserved_names() {
     );
 }
 
-/// A request too short to carry an ordinal, or carrying 0, is still answered,
-/// with `malformed_request` and ordinal 0 (`spec/IDL.md` section 4): a reply
-/// the caller can decode. Ordinal 0 is valid in no other message.
 #[test]
 fn answers_a_request_without_an_ordinal() {
     let mut server = EchoServer;
@@ -731,7 +683,6 @@ fn answers_a_request_without_an_ordinal() {
             "request {req:?}"
         );
     }
-    // Ordinal 0 with any other status, or in a request, is malformed.
     let mut m = reply;
     m[6] = Status::UnknownMethod as u8;
     assert!(silica_idl_rt::Header::decode(&m[..16]).is_err());

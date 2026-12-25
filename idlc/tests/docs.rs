@@ -1,6 +1,3 @@
-//! The generated reference page says everything a client or provider needs:
-//! every method with its ordinal, parameters, results and error, every type
-//! with its values, the common failures, and the Rust names to use.
 use std::path::Path;
 
 fn page() -> String {
@@ -24,7 +21,7 @@ fn every_method_type_and_failure_is_on_the_page() {
         "| `frame` | `cap<Frame>` |",
         "Fails with a value of `EchoError`",
         "### enum `EchoError` : `u32`",
-        "| 2 | `too_many` | More records were given than the provider accepts. |",
+        "| 2 | `too_many` |",
         "### struct `Record`",
         "| `revoked` |",
         "| `unknown_method` |",
@@ -48,30 +45,18 @@ fn every_method_type_and_failure_is_on_the_page() {
 }
 
 #[test]
-fn the_documentation_of_the_source_is_carried_over_verbatim() {
-    let page = page();
-    assert!(page.contains("Fails with `empty` when no record is given and with"));
-    assert!(page.contains("A record with one field of every non-capability type."));
-}
-
-#[test]
-fn docgen_escapes_pipes_and_states_request_unknown_enum_rejection() {
+fn docgen_states_request_unknown_enum_rejection() {
     let src = "protocol t.Pipe version 1 {\n\
-               /// Mode A | B.\n\
                enum Mode : u8 {\n\
-                   /// First | second.\n\
                    one = 1,\n\
                }\n\
                struct S {\n\
-                   /// Left | right.\n\
                    m: Mode,\n\
                }\n\
                run @1 (s: S) -> ();\n\
                }\n";
     let p = idlc::parse(Path::new("t/pipe.idl"), src).unwrap();
     let md = idlc::docgen::markdown(&p);
-    assert!(md.contains(r"First \| second."), "{md}");
-    assert!(md.contains(r"Left \| right."), "{md}");
     assert!(
         !md.contains("A receiver that meets a value it does not know keeps it as unknown; it is not an error."),
         "stale unknown-enum prose still present:\n{md}"

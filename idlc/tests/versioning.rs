@@ -1,8 +1,3 @@
-//! `silica-idlc check-compat` accepts exactly the additive changes of
-//! `spec/IDL.md` section 4 and rejects every other change with file, line and column; generated
-//! clients and servers of two versions of one protocol interoperate in both
-//! directions.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,14 +11,8 @@ mod v2 {
     include!(concat!(env!("OUT_DIR"), "/versions/v2/skew_counter.rs"));
 }
 
-// ---------------------------------------------------------------------------
-// additive_only
-
-/// Version 1 of a protocol using every construct the rules distinguish.
 const BASE: &str = "\
-/// Base.
 protocol t.Proto version 1 {
-    /// A color.
     enum Color : u8 {
         red = 0,
         green = 1,
@@ -46,7 +35,6 @@ protocol t.Proto version 1 {
         c: cap<Frame>,
     }
 
-    /// Looks a key up.
     get @1 (key: string, at: Point) -> (value: bytes, color: Color) error Err;
 
     put @2 (key: string) -> ();
@@ -57,8 +45,6 @@ protocol t.Proto version 1 {
 }
 ";
 
-/// `BASE` with each `(from, to)` replaced once; panics if `from` is absent,
-/// so a typo cannot turn a case into a no-op.
 fn edit(edits: &[(&str, &str)]) -> String {
     let mut s = BASE.to_string();
     for (from, to) in edits {
@@ -86,21 +72,9 @@ fn compat(new: &str) -> Vec<idlc::Diagnostic> {
 
 const V2: (&str, &str) = ("version 1", "version 2");
 
-/// Changes `spec/IDL.md` section 4 allows.
 fn accepted() -> Vec<(&'static str, String)> {
     vec![
         ("identical", BASE.to_string()),
-        (
-            "doc comments only, same version",
-            edit(&[
-                ("/// Looks a key up.", "/// Finds a key."),
-                ("/// A color.", ""),
-            ]),
-        ),
-        (
-            "doc comments only, new version",
-            edit(&[V2, ("/// Base.", "/// Base, revised.")]),
-        ),
         (
             "version jumps by more than one",
             edit(&[("version 1", "version 3")]),
@@ -120,8 +94,8 @@ fn accepted() -> Vec<(&'static str, String)> {
             edit(&[
                 V2,
                 (
-                    "    /// A color.",
-                    "    first @10 () -> (n: u64);\n    /// A color.",
+                    "    enum Color",
+                    "    first @10 () -> (n: u64);\n    enum Color",
                 ),
             ]),
         ),
@@ -225,7 +199,6 @@ fn accepted() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Changes the rules forbid, each with a fragment of the expected message.
 fn rejected() -> Vec<(&'static str, String, &'static str)> {
     vec![
         (
@@ -518,39 +491,32 @@ fn additive_only() {
         }
     }
 
-    // A decreased version, checked by swapping the roles of two versions.
     let errs = idlc::compat::check_compat(&parse("old.idl", &edit(&[V2])), &parse("new.idl", BASE));
     assert!(
         errs.iter()
-            .any(|e| e.message == "version decreased from 2 to 1" && e.span.line == 2),
+            .any(|e| e.message == "version decreased from 2 to 1" && e.span.line == 1),
         "{errs:?}"
     );
 
-    // Positions point at the offending text in the new file.
     let errs = compat(&edit(&[V2, ("put @2", "put @7")]));
     let e = &errs[0];
     assert_eq!(
         (e.file.as_path(), e.span.line, e.span.col),
-        (Path::new("new.idl"), 29, 10),
+        (Path::new("new.idl"), 26, 10),
         "{e}"
     );
-    // ...and a removal at the removed text in the old file.
     let errs = compat(&edit(&[V2, ("    reserved @9;\n", "")]));
     let e = &errs[0];
     assert_eq!(
         (e.file.as_path(), e.span.line, e.span.col),
-        (Path::new("old.idl"), 33, 15),
+        (Path::new("old.idl"), 30, 15),
         "{e}"
     );
 
-    // The version-skew fixture is a compatible evolution.
     let (old, new) = (fixture("v1"), fixture("v2"));
     idlc::check_compat_files(&old, &new).unwrap_or_else(|e| panic!("{e:?}"));
-    // Swapped, it is not: it removes what version 2 added.
     assert!(idlc::check_compat_files(&new, &old).is_err());
 
-    // The command line: exit 0 when compatible, 1 with `ERROR:` lines when
-    // not, 2 on a usage error.
     let bin = env!("CARGO_BIN_EXE_silica-idlc");
     let out = Command::new(bin)
         .arg("check-compat")
@@ -577,7 +543,7 @@ fn additive_only() {
     assert_eq!(lines.len(), 1, "{err}");
     assert!(lines[0].starts_with("ERROR: "), "{err}");
     assert!(
-        lines[0].ends_with(":29:10: ordinal of method `put` changed from 2 to 7"),
+        lines[0].ends_with(":26:10: ordinal of method `put` changed from 2 to 7"),
         "{err}"
     );
 
@@ -589,12 +555,6 @@ fn additive_only() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
 }
 
-/// Before the first stable release a method is retired in stages
-/// (`spec/SPEC.md` section 3): the removal itself is checked by
-/// `check-compat --retire`, which accepts a method replaced by `reserved`
-/// at its ordinal, and nothing else that is not additive. Before, there was
-/// no such mode: the removal could only bypass the check altogether, and
-/// anything else in the same commit went unchecked with it.
 #[test]
 fn a_method_is_retired_into_its_reserved_ordinal() {
     let bin = env!("CARGO_BIN_EXE_silica-idlc");
@@ -617,15 +577,11 @@ fn a_method_is_retired_into_its_reserved_ordinal() {
         )
     };
     let retired = edit(&[V2, ("put @2 (key: string) -> ();", "reserved @2;")]);
-    // Without the mode a retirement is a removal, as before.
     let (code, err) = run(&retired, false);
     assert_eq!(code, Some(1), "{err}");
     assert!(err.contains("method `put` removed"), "{err}");
-    // With it, the method retired into its ordinal is accepted.
     let (code, err) = run(&retired, true);
     assert_eq!(code, Some(0), "retired: {err}");
-    // `--retire` with one file, or another option, is a usage error, not a
-    // comparison of a file named like the option.
     for args in [
         vec!["--retire", "a.idl"],
         vec!["--strict", "a.idl", "b.idl"],
@@ -638,8 +594,6 @@ fn a_method_is_retired_into_its_reserved_ordinal() {
             .expect("run silica-idlc");
         assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
     }
-    // Its ordinal must stay reserved, the version must rise, and nothing
-    // else may be removed or changed on the way.
     for (what, new, want) in [
         (
             "no reserved ordinal",
@@ -690,21 +644,15 @@ fn fixture(v: &str) -> PathBuf {
         .join("counter.idl")
 }
 
-// ---------------------------------------------------------------------------
-// version_skew
-
-/// Stand-in capability.
 #[derive(Clone, Debug, PartialEq)]
 struct Cap(u32);
 
-/// Every capability of the counter protocol is a `cap<Frame>`.
 impl Capability for Cap {
     fn object_type(&self) -> Option<&str> {
         Some("Frame")
     }
 }
 
-/// A version 1 provider that records what it was given.
 #[derive(Default)]
 struct OldServer {
     total: u64,
@@ -735,7 +683,6 @@ impl v1::counter::Server<Cap> for OldServer {
     }
 }
 
-/// What a version 2 provider saw of one `add` request.
 #[derive(Debug, PartialEq)]
 struct SeenAdd {
     by: u32,
@@ -746,8 +693,6 @@ struct SeenAdd {
     strict: bool,
 }
 
-/// A version 2 provider that records what it was given and fills every
-/// field version 2 added.
 #[derive(Default)]
 struct NewServer {
     total: u64,
@@ -811,7 +756,6 @@ impl v2::counter::Server<Cap> for NewServer {
     }
 }
 
-/// Hands each request to a version 1 provider's `dispatch`.
 struct ToOld(OldServer);
 
 impl Transport<Cap> for ToOld {
@@ -838,7 +782,6 @@ impl Transport<Cap> for ToOld {
     }
 }
 
-/// Hands each request to a version 2 provider's `dispatch`.
 struct ToNew(NewServer);
 
 impl Transport<Cap> for ToNew {
@@ -870,24 +813,18 @@ fn version_skew() {
     assert_eq!((v1::counter::VERSION, v2::counter::VERSION), (1, 2));
     assert_eq!(v1::counter::NAME, v2::counter::NAME);
 
-    // An old client and a new server.
     let mut old: v1::counter::Client<ToNew, Cap> = ToNew(NewServer::default()).into();
-    // Absent appended parameters reach the new server as their defaults;
-    // results the old client does not know are skipped.
     let r = old.add(v1::counter::Step { by: 5 }).unwrap();
     assert_eq!(r.total, 5);
-    // New enum variants reach the old client as `Unknown`, not as an error.
     let r = old.status().unwrap();
     assert_eq!(r.mode, v1::counter::Mode::Unknown(2));
     assert_eq!(r.total, 5);
-    // A new variant of the error enum too.
     old.core.transport.0.fail = true;
     assert_eq!(
         old.add(v1::counter::Step { by: 1 }).unwrap_err(),
         CallError::Error(v1::counter::Fault::Unknown(2))
     );
     old.core.transport.0.fail = false;
-    // Capabilities still travel with appended plain fields around them.
     let r = old.swap(Cap(7)).unwrap();
     assert_eq!(r.frame, Cap(7));
     let seen = &old.core.transport.0;
@@ -905,11 +842,7 @@ fn version_skew() {
     assert_eq!(seen.adds.len(), 2);
     assert_eq!(seen.offsets, [0]);
 
-    // A new client and an old server.
     let mut new: v2::counter::Client<ToOld, Cap> = ToOld(OldServer::default()).into();
-    // Appended parameters left at their defaults are not sent: the old
-    // server gets exactly the request it knows. Appended results it does
-    // not send take their defaults.
     let r = new
         .add(
             v2::counter::Step {
@@ -925,10 +858,6 @@ fn version_skew() {
     assert_eq!(r.total, 4);
     assert!(r.history.is_empty());
     assert_eq!(r.note, "");
-    // One that says something the old server cannot honour is refused,
-    // never ignored: before, the old server added 4 and the caller, who
-    // asked for a step held 3 times within a window, was told it was done.
-    // Nested (a struct's appended field) or at the top, each is refused.
     for (step, repeat, window, strict) in [
         (
             v2::counter::Step {
@@ -990,14 +919,12 @@ fn version_skew() {
     assert_eq!(r.mode, v2::counter::Mode::Down);
     assert_eq!(r.total, 4, "no refused step was applied");
     assert_eq!(r.window, v2::counter::Window { lo: 0, hi: 0 });
-    // A capability in a refused request is released, not kept.
     assert_eq!(
         new.swap(Cap(9), 512).unwrap_err(),
         CallError::Transport(TransportError::UnknownField)
     );
     let r = new.swap(Cap(8), 0).unwrap();
     assert_eq!((r.frame, r.length), (Cap(8), 0));
-    // A method the old server does not have.
     assert_eq!(
         new.reset(0).unwrap_err(),
         CallError::Transport(TransportError::UnknownMethod)
@@ -1006,7 +933,6 @@ fn version_skew() {
     assert_eq!(seen.steps, [4]);
     assert_eq!(seen.frames, [Cap(8)]);
 
-    // Same versions still agree on every field.
     let mut same: v2::counter::Client<ToNew, Cap> = ToNew(NewServer::default()).into();
     let r = same
         .add(
@@ -1025,4 +951,37 @@ fn version_skew() {
     assert_eq!(r.note, "added by version 2");
     same.reset(1).unwrap();
     assert_eq!(same.core.transport.0.resets, [1]);
+}
+
+#[test]
+fn a_comment_is_refused_but_in_a_published_file() {
+    let published =
+        "// why\nprotocol t.Note version 1 {\n    /// Say it.\n    say @1 () -> (); // once\n}\n";
+    let errs = idlc::parse(Path::new("note.idl"), published).expect_err("a comment was taken");
+    assert_eq!((errs[0].span.line, errs[0].span.col), (1, 1));
+    assert!(
+        errs[0].message.contains("no comments"),
+        "{}",
+        errs[0].message
+    );
+
+    let dir = std::env::temp_dir().join(format!("idlc-comments-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (old, new) = (dir.join("old.idl"), dir.join("new.idl"));
+    std::fs::write(&old, published).unwrap();
+    std::fs::write(
+        &new,
+        published
+            .replace("// why\n", "")
+            .replace(" // once", "")
+            .replace("    /// Say it.\n", ""),
+    )
+    .unwrap();
+    let (good, bad) = (
+        idlc::check_compat_files(&old, &new),
+        idlc::check_compat_files(&new, &old),
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(good, Ok(()));
+    assert!(bad.is_err(), "a comment was taken in the new file");
 }

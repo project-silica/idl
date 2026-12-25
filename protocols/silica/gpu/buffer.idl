@@ -1,26 +1,12 @@
-// Capability-scoped GPU memory/image buffer (`silica.gpu.Buffer`).
-
-/// Capability representing one GPU resource or blob (`silica.gpu.Buffer`).
-///
-/// Exported buffer capabilities can be handed directly to `silica.ui.Surface.attach_gpu_buffer`
-/// or `silica.gpu.Context.attach_buffer` for zero-copy hardware scanout and compositing
-/// without exposing raw physical addresses or global numeric handle namespaces.
 protocol silica.gpu.Buffer version 1 {
-    /// Why a buffer operation failed.
     enum Error : u32 {
-        /// Buffer or parent delegation was revoked or does not allow this call.
         refused = 1,
-        /// Invalid width, height, stride, or pixel format.
         invalid_arg = 2,
-        /// Buffer is not mappable or exportable on this hardware.
         unsupported = 3,
-        /// Hardware map/unmap command failed.
         hardware = 4,
-        /// Buffer has already been destroyed.
         destroyed = 5,
     }
 
-    /// Immutable and scanout metadata for a GPU buffer.
     struct BufferInfo {
         res_id: u32,
         size: u64,
@@ -34,22 +20,13 @@ protocol silica.gpu.Buffer version 1 {
         map_cache: u32,
     }
 
-    /// Query resource ID, byte size, blob domain, and scanout geometry.
     info @1 () -> (info: BufferInfo) error Error;
 
-    /// Map a mappable blob (`BLOB_FLAG_MAPPABLE`) and return a capability-scoped
-    /// `Frame` along with the hardware cache attribute (`map_cache`).
     map @2 () -> (frame: cap<Frame>, map_cache: u32) error Error;
 
-    /// Unmap a previously mapped host blob (`VIRTIO_GPU_CMD_RESOURCE_UNMAP_BLOB`).
     unmap @3 () -> () error Error;
 
-    /// Tag this buffer with 2D scanout geometry (`width`, `height`, `stride`, `format`)
-    /// and derive a shareable `silica.gpu.Buffer` capability suitable for zero-copy
-    /// transfer to `silica.ui.Surface.attach_gpu_buffer` or another GPU context.
     export @4 (width: u32, height: u32, stride: u32, format: u32) -> (shared: cap<Endpoint>) error Error;
 
-    /// Release this buffer reference; when the last reference drops, the driver
-    /// unmaps and unrefs the underlying hardware resource.
     destroy @5 () -> () error Error;
 }

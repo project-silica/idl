@@ -1,94 +1,43 @@
-// The TPM 2.0 device class protocol (M5): hardware-backed PCR measurement,
-// secret sealing/unsealing, attestation quotes, and hardware RNG.
-
-/// A Trusted Platform Module (TPM 2.0) exposed as a capability-scoped service.
-///
-/// The driver runs in an isolated address space (`ASPACE_ISOLATED`) and speaks
-/// TPM 2.0 CRB or TIS MMIO to the hardware. Callers only exercise operations
-/// permitted by their capability's scopes (`read`, `extend`, `seal`, `random`).
 protocol silica.tpm.Device version 3 {
     scopes {
-        /// Read device info, PCR values, and attestation quotes.
         read = 0,
-        /// Extend PCR banks with new SHA-256 measurements.
         extend = 1,
-        /// Seal and unseal secrets bound to PCR policy.
         seal = 2,
-        /// Request hardware random bytes from the TPM.
         random = 3,
     }
 
-    /// Why a TPM operation was refused or failed.
     enum Error : u32 {
-        /// An argument (PCR index, digest length, byte count, or blob) is invalid.
         invalid = 1,
-        /// The TPM returned a hardware or protocol error.
         hardware = 2,
-        /// PCR policy or integrity check failed while unsealing.
         policy_mismatch = 3,
-        /// The TPM is busy or temporarily unable to complete the command.
         busy = 4,
-        /// Password/auth verification failed (`TPM_RC_AUTH_FAIL`; hardware DA counter incremented).
         auth_failed = 5,
-        /// The TPM dictionary-attack lockout is active (`TPM_RC_LOCKOUT`).
         lockout = 6,
     }
 
-    /// Static identity and interface details reported by the TPM.
     struct Info {
-        /// 4-byte TPM manufacturer ID (ASCII big-endian, e.g. "SWTP", "INTC").
         manufacturer: u32,
-        /// Number of SHA-256 PCRs supported (typically 24).
         pcr_count: u32,
-        /// Interface type: 1 = CRB, 2 = TIS FIFO.
         interface: u32,
     }
 
-    /// Describe the TPM hardware.
     info @1 () -> (info: Info);
 
-    /// Return `count` (1..=64) random bytes from the TPM RNG.
     get_random @2 (count: u32) -> (bytes: bytes) error Error requires random;
 
-    /// Read the 32-byte SHA-256 digest of PCR `pcr` (0..pcr_count).
     pcr_read @3 (pcr: u32) -> (digest: bytes) error Error requires read;
 
-    /// Extend PCR `pcr` with a 32-byte SHA-256 `digest`.
     pcr_extend @4 (pcr: u32, digest: bytes) -> () error Error requires extend;
 
-    /// Seal `secret` (1..=128 bytes) to the current values of the PCRs selected
-    /// by `pcr_mask` (bit n: PCR n; at least one). The `blob` is an object of
-    /// this TPM (`TPM2_Create` under its storage key, policy `TPM2_PolicyPCR`):
-    /// only this TPM opens it, and only while those PCRs have those values.
-    /// It holds nothing secret in the clear and may be kept anywhere.
     seal @5 (pcr_mask: u32, secret: bytes) -> (blob: bytes) error Error requires seal;
 
-    /// Unseal a `blob` previously produced by `seal`, returning the original
-    /// secret only if the current PCR values match the sealed policy:
-    /// `policy_mismatch` when they do not, when the blob was changed, or
-    /// when it is another TPM's. The decision is the TPM's.
     unseal @6 (blob: bytes) -> (secret: bytes) error Error requires seal;
 
-    /// A quote (`TPM2_Quote`): `attest` is the TPM's statement
-    /// (`TPMS_ATTEST`) of the PCRs in `pcr_mask` and of the caller's `nonce`
-    /// (1..=64 bytes); `sig` is its ECDSA P-256/SHA-256 signature, `r` then
-    /// `s`, 32 bytes each, by the key `attestation_key` returns.
     quote @7 (pcr_mask: u32, nonce: bytes) -> (attest: bytes, sig: bytes) error Error requires read;
 
-    /// The public key quotes are signed with: a point on NIST P-256, `x`
-    /// then `y`, 32 bytes each. The key is derived from the TPM's
-    /// endorsement seed and signs only what the TPM itself states, so a
-    /// verifier that knows it knows a quote came from this TPM (version 2).
     attestation_key @8 () -> (point: bytes) error Error requires read;
 
-    /// Seal `secret` (1..=128 bytes) under `auth` (1..=32 bytes) with TPM
-    /// dictionary-attack protection enabled (no `NO_DA`). Only this TPM
-    /// unseals `blob` with the matching `auth`; wrong guesses increment the
-    /// TPM's hardware DA counter until the TPM enforces lockout (version 3).
     seal_auth @9 (auth: bytes, secret: bytes) -> (blob: bytes) error Error requires seal;
 
-    /// Unseal a `blob` produced by `seal_auth` using `auth`. Returns
-    /// `auth_failed` on wrong `auth` (incrementing the TPM DA counter) and
-    /// `lockout` when the TPM's dictionary-attack lockout is active (version 3).
     unseal_auth @10 (blob: bytes, auth: bytes) -> (secret: bytes) error Error requires seal;
 }

@@ -1,11 +1,3 @@
-//! The reference page of a protocol, generated from its source.
-//!
-//! One Markdown page per protocol: what it is for, every method with its
-//! parameters, results and errors, every type, the failures common to all
-//! calls, and how the Rust code `silica-idlc rust` generates for it is used.
-//! A client or a server can be written from this page and the runtime's own
-//! documentation, without reading the protocol's source.
-
 use super::ast::{Field, Item, Protocol, Type, TypeKind};
 use super::rustgen::{camel, file_name, module_name};
 use std::fmt::Write as _;
@@ -32,49 +24,27 @@ fn ty(t: &Type) -> String {
     }
 }
 
-fn docs(o: &mut String, lines: &[String]) {
-    for l in lines {
-        let _ = writeln!(o, "{}", l.trim());
-    }
-    if !lines.is_empty() {
-        o.push('\n');
-    }
-}
-
 fn fields(o: &mut String, heading: &str, fs: &[Field]) {
     if fs.is_empty() {
         let _ = writeln!(o, "{heading}: none.\n");
         return;
     }
-    let _ = writeln!(
-        o,
-        "{heading}:\n\n| Name | Type | Meaning |\n| --- | --- | --- |"
-    );
+    let _ = writeln!(o, "{heading}:\n\n| Name | Type |\n| --- | --- |");
     for f in fs {
-        let meaning = f
-            .docs
-            .iter()
-            .map(|d| d.trim())
-            .collect::<Vec<_>>()
-            .join(" ")
-            .replace('|', r"\|");
-        let _ = writeln!(o, "| `{}` | `{}` | {} |", f.name.name, ty(&f.ty), meaning);
+        let _ = writeln!(o, "| `{}` | `{}` |", f.name.name, ty(&f.ty));
     }
     o.push('\n');
 }
 
-/// The exact Rust items of the generated module that a user names: every
-/// struct and enum, the client's methods and the provider's trait, taken
-/// from the generated code itself so the page cannot drift from it.
 fn interface(o: &mut String, p: &Protocol) {
     let Ok(code) = super::rustgen::rust(p) else {
         return;
     };
     let mut out = String::new();
-    let mut block = false; // inside a struct, enum or the Server trait
-    let mut client = false; // inside `impl ... Client<T, C>`
-    let mut dispatch = false; // inside the signature of `dispatch`
-    let mut derive = ""; // the derive attribute before the next item
+    let mut block = false;
+    let mut client = false;
+    let mut dispatch = false;
+    let mut derive = "";
     for line in code.lines() {
         let t = line.trim_start();
         let indent = line.len() - t.len();
@@ -127,7 +97,7 @@ fn interface(o: &mut String, p: &Protocol) {
             && t.contains(" Client<T, C>")
         {
             client = true;
-            out.push_str("// Methods of Client<T, C>, for T: Transport<C>:\n");
+            out.push_str("impl<T: Transport<C>, C: Capability> Client<T, C>:\n");
         } else if client && indent == 4 && t == "}" {
             client = false;
             out.push('\n');
@@ -148,25 +118,16 @@ fn interface(o: &mut String, p: &Protocol) {
     );
 }
 
-/// The Markdown reference page of protocol `p`.
 pub fn markdown(p: &Protocol) -> String {
     let mut o = String::new();
     let module = module_name(p);
     let _ = writeln!(o, "# {} (version {})\n", p.name, p.version.value);
-    docs(&mut o, &p.docs);
 
     if p.scope_entries().next().is_some() {
         let _ = writeln!(o, "## Scopes\n");
-        let _ = writeln!(o, "| Bit | Name | Meaning |\n| --- | --- | --- |");
+        let _ = writeln!(o, "| Bit | Name |\n| --- | --- |");
         for s in p.scope_entries() {
-            let meaning = s
-                .docs
-                .iter()
-                .map(|d| d.trim())
-                .collect::<Vec<_>>()
-                .join(" ")
-                .replace('|', r"\|");
-            let _ = writeln!(o, "| {} | `{}` | {} |", s.bit.value, s.name.name, meaning);
+            let _ = writeln!(o, "| {} | `{}` |", s.bit.value, s.name.name);
         }
         o.push('\n');
     }
@@ -198,7 +159,6 @@ pub fn markdown(p: &Protocol) -> String {
                 .join(" | ");
             let _ = writeln!(o, "Requires scope: {expr}.\n");
         }
-        docs(&mut o, &m.docs);
         fields(&mut o, "Parameters", &m.params);
         fields(&mut o, "Results", &m.results);
         match &m.error {
@@ -232,22 +192,13 @@ pub fn markdown(p: &Protocol) -> String {
         match item {
             Item::Struct(s) => {
                 let _ = writeln!(o, "### struct `{}`\n", s.name.name);
-                docs(&mut o, &s.docs);
                 fields(&mut o, "Fields", &s.fields);
             }
             Item::Enum(e) => {
                 let _ = writeln!(o, "### enum `{}` : `{}`\n", e.name.name, e.width.as_str());
-                docs(&mut o, &e.docs);
-                let _ = writeln!(o, "| Value | Name | Meaning |\n| --- | --- | --- |");
+                let _ = writeln!(o, "| Value | Name |\n| --- | --- |");
                 for v in &e.variants {
-                    let meaning = v
-                        .docs
-                        .iter()
-                        .map(|d| d.trim())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .replace('|', r"\|");
-                    let _ = writeln!(o, "| {} | `{}` | {} |", v.value.value, v.name.name, meaning);
+                    let _ = writeln!(o, "| {} | `{}` |", v.value.value, v.name.name);
                 }
                 let _ = writeln!(
                     o,

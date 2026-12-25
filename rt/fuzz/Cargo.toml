@@ -24,7 +24,6 @@ test = false
 doc = false
 bench = false
 
-# Not part of the idl workspace: cargo-fuzz builds it on its own.
 [workspace]
 
 [profile.release]

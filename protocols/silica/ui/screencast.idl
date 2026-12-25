@@ -1,15 +1,4 @@
-// Capability-scoped user-consented screen & window sharing protocol.
-
-/// Live read-only pixel stream of a single user-consented desktop output or
-/// application window (`getDisplayMedia`), minted by `silica.ui.Compositor::open_screencast`
-/// strictly after explicit user consent in `sessiond`.
-///
-/// Holder-paid (Six Moves #3): the consumer lends its own writable BGRA8888
-/// `Frame` via `attach_buffer`. Revoking the consent grant in `sessiond`
-/// triggers `CapNotice` on the stream's watch capability and immediately
-/// terminates pixel delivery (`closed`) in O(1).
 protocol silica.ui.Screencast version 1 {
-    /// Why a screencast operation failed.
     enum Error : u32 {
         bad_memory = 1,
         closed = 2,
@@ -17,7 +6,6 @@ protocol silica.ui.Screencast version 1 {
         would_block = 4,
     }
 
-    /// Metadata of a captured BGRA8888 frame copied into the caller's attached buffer.
     struct FrameInfo {
         width: u32,
         height: u32,
@@ -26,18 +14,11 @@ protocol silica.ui.Screencast version 1 {
         timestamp_ns: u64,
     }
 
-    /// Query the shared target's current geometry, title, and kind.
     info @1 () -> (width: u32, height: u32, stride: u32, target_title: string, is_output: bool) error Error;
 
-    /// Attach a caller-lent writable BGRA8888 `Frame` and a wakeup `Notification`
-    /// signalled whenever the target window or output composites a new frame.
     attach_buffer @2 (pixels: cap<Frame>, ready: cap<Notification>) -> () error Error;
 
-    /// Copy the latest composited frame of the shared target into the attached
-    /// buffer and return its metadata (`would_block` if no new frame since last read,
-    /// `closed` once stopped or revoked).
     next_frame @3 () -> (frame: FrameInfo) error Error;
 
-    /// Stop the screencast session and release its attached buffer and watch immediately.
     stop @4 () -> () error Error;
 }

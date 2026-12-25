@@ -1,45 +1,19 @@
-// Capability-scoped UDP datagrams (M7a): each capability owns one bound UDP
-// socket minted by the network stack (`silica.net.Tcp::open_udp`).
-
-/// A single capability-scoped IPv4 UDP socket.
-///
-/// Created via `silica.net.Tcp::open_udp` (which requires the `udp` scope and
-/// checks any requested local port against the caller's `listen=<port>`
-/// authority). The returned capability carries only this socket's badge and
-/// confers zero TCP or DNS authority.
-///
-/// Incoming datagrams are buffered in a small bounded per-socket queue in the
-/// network stack; excess datagrams are dropped cleanly so remote floods never
-/// exhaust memory. The `ready` notification passed to `open_udp` is signalled
-/// when a datagram arrives. Revoking or closing the socket immediately frees
-/// its port and receive queue.
 protocol silica.net.Udp version 4 {
-    /// Why a call was refused or failed.
     enum Error : u32 {
-        /// No datagram is waiting in the receive queue: wait on `ready`.
         would_block = 1,
-        /// Invalid peer address or port (port 0 or address 0).
         bad_argument = 2,
-        /// The network stack has no IPv4 address yet.
         no_address = 3,
-        /// The capability does not allow sending to that peer port.
         not_granted = 4,
-        /// The network stack has no transmit buffer room right now.
         no_room = 5,
-        /// Payload exceeds the maximum single-datagram size (1472 bytes).
         too_large = 6,
-        /// This socket has already been closed.
         closed = 7,
     }
 
-    /// An IPv4 address and UDP port.
     struct Endpoint {
-        /// IPv4 address, first octet highest (10.0.2.2 is 0x0A000202).
         address: u32,
         port: u16,
     }
 
-    /// A dual-stack IPv4 or IPv6 UDP endpoint (version 2).
     struct SockAddr {
         v6: bool,
         hi: u64,
@@ -47,7 +21,6 @@ protocol silica.net.Udp version 4 {
         port: u16,
     }
 
-    /// Per-socket UDP and IP options (version 3).
     struct UdpOptions {
         rcvbuf_bytes: u32,
         sndbuf_bytes: u32,
@@ -58,41 +31,25 @@ protocol silica.net.Udp version 4 {
         dont_fragment: bool,
     }
 
-    /// The local IPv4 address and port bound to this socket.
     local_endpoint @1 () -> (endpoint: Endpoint) error Error;
 
-    /// Send one UDP datagram (at most 1472 bytes) to `peer`.
     send_to @2 (peer: Endpoint, data: bytes) -> (sent: u32) error Error;
 
-    /// Dequeue the oldest received datagram, or `would_block` when none is
-    /// waiting.
     recv_from @3 () -> (peer: Endpoint, data: bytes) error Error;
 
-    /// Close this socket and release its local port and receive queue.
     close @4 () -> () error Error;
 
-    /// The bound dual-stack local address and port of this socket (version 2).
     local_addr @5 () -> (addr: SockAddr) error Error;
 
-    /// Send one dual-stack UDP datagram to `peer` (version 2).
     send_to_v2 @6 (peer: SockAddr, data: bytes) -> (sent: u32) error Error;
 
-    /// Dequeue the oldest received dual-stack datagram (version 2).
     recv_from_v2 @7 () -> (peer: SockAddr, data: bytes) error Error;
 
-    /// Configure per-socket UDP and IP options (TTL, DSCP/TOS, DF/PMTUD,
-    /// buffer hints, `IPV6_V6ONLY`) (version 3).
     set_options @8 (options: UdpOptions) -> () error Error;
 
-    /// Read active per-socket UDP and IP options (version 3).
     get_options @9 () -> (options: UdpOptions) error Error;
 
-    /// Configure UDP GSO/GRO batching segment size in bytes (`0` disables,
-    /// `1..=1472` enables coalesced up-to-64-packet ring writes and batched
-    /// receive notifications for QUIC / HTTP/3) (version 4).
     set_gso @10 (segment_size: u16) -> () error Error;
 
-    /// Query the learned path MTU in bytes for this socket, updated dynamically
-    /// by ICMPv4 Fragmentation Needed and ICMPv6 Packet Too Big (version 4).
     path_mtu @11 () -> (mtu: u16) error Error;
 }

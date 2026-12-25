@@ -1,18 +1,3 @@
-//! `silica-idlc` command line.
-//!
-//! `silica-idlc check <file.idl>...` parses and checks the files as one set;
-//! prints one `ERROR:` line per diagnostic and exits 1 on any, 0 otherwise.
-//! `silica-idlc rust <out-dir> <file.idl>...` also writes one Rust module per
-//! protocol to `<out-dir>/<a>_<b>_<name>.rs` (`spec/IDL.md` section 6).
-//! `silica-idlc docs <out-dir> <file.idl>...` writes one reference page per
-//! protocol to `<out-dir>/<full.Name>.md`, generated from the same source.
-//! `silica-idlc schema [--format json] <file.idl>...` prints a machine-readable
-//! JSON schema of the compiled protocols to stdout.
-//! `silica-idlc check-compat <old.idl> <new.idl>` checks that the new version
-//! of a protocol only adds to the old one (`spec/IDL.md` section 4); one
-//! `ERROR:` line per violation and exit 1 on any, 0 otherwise.
-//! Usage errors exit 2.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -100,9 +85,6 @@ fn main() -> ExitCode {
                 Err(errs) => report(errs),
             }
         }
-        // Two files, optionally after `--retire`; any other option, or a
-        // file named like one, is a usage error (`--retire old.idl` alone
-        // compared a file named `--retire`).
         Some("check-compat")
             if {
                 let retire = args.get(1).is_some_and(|a| a == "--retire");

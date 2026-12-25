@@ -1,29 +1,3 @@
-//! Evolution check between two versions of one protocol (`spec/IDL.md`
-//! section 4): a new version may only
-//! add. `silica-idlc check-compat <old> <new>` runs [`check_compat`].
-//!
-//! Rules, each a diagnostic with file, line and column:
-//!
-//! - The protocol name is unchanged. `version` never decreases and increases
-//!   when anything other than doc comments changed.
-//! - Every method, struct, enum and `reserved` ordinal of the old version is
-//!   still there under the same name and kind, and the old items keep their
-//!   relative order; new items may be inserted anywhere.
-//! - A method keeps its ordinal and its `error`. A parameter list, result list
-//!   or struct keeps its fields (name and type) as a prefix; appended fields
-//!   need a default and may not carry a capability at any depth.
-//! - An enum keeps its width and every variant's name and value, in the same
-//!   relative order; new variants may be inserted anywhere.
-//! - Doc comments may change freely.
-//!
-//! A retirement, the last step of a staged removal before the first `stable`
-//! release (`silica-idlc check-compat --retire <old> <new>`, which runs
-//! [`check_retirement`]), allows two things more: a method replaced by
-//! `reserved` at its ordinal (a method removed without it is an error), and a
-//! struct or enum removed. A protocol is retired whole by reserving every
-//! method; its file stays, so its ordinals are never given to other methods
-//! (`os/tools/check-protocols.sh` refuses a published file that is gone).
-
 use std::path::Path;
 
 use super::ast::{Enum, Field, Item, Protocol, ScopeExpr, Scopes, Span, Type, TypeKind};
@@ -32,19 +6,15 @@ use super::{Diagnostic, sorted};
 struct Cx<'a> {
     old: &'a Protocol,
     new: &'a Protocol,
-    /// A retirement ([`check_retirement`]): a method may be replaced by
-    /// `reserved` at its ordinal, and a struct or enum removed.
     retire: bool,
     out: Vec<Diagnostic>,
 }
 
 impl Cx<'_> {
-    /// A diagnostic about something present in the new file.
     fn at_new(&mut self, span: Span, message: String) {
         self.push(&self.new.file.clone(), span, message);
     }
 
-    /// A diagnostic about something of the old file missing from the new.
     fn at_old(&mut self, span: Span, message: String) {
         let message = format!("{message} (in {})", self.new.file.display());
         self.push(&self.old.file.clone(), span, message);
@@ -59,18 +29,10 @@ impl Cx<'_> {
     }
 }
 
-/// Every way `new` is not an additive evolution of `old`. Both must already
-/// pass [`super::parse()`]. Empty means compatible. Sorted by file and position.
 pub fn check_compat(old: &Protocol, new: &Protocol) -> Vec<Diagnostic> {
     compare(old, new, false)
 }
 
-/// [`check_compat`] for a retirement, the staged removal allowed before the
-/// first stable release (`spec/SPEC.md` section 3, `spec/IDL.md`
-/// section 4): as well as additive changes, a method may be replaced by
-/// `reserved` at its ordinal (it must be: the ordinal is never used again),
-/// and a struct or enum no longer used may go. Everything else is checked
-/// as in [`check_compat`], so nothing else changes unchecked beside it.
 pub fn check_retirement(old: &Protocol, new: &Protocol) -> Vec<Diagnostic> {
     compare(old, new, true)
 }
@@ -97,7 +59,7 @@ fn compare(old: &Protocol, new: &Protocol, retire: bool) -> Vec<Diagnostic> {
             new.version.span,
             format!("version decreased from {ov} to {nv}"),
         );
-    } else if nv == ov && !same_ignoring_docs(old, new) {
+    } else if nv == ov && !same(old, new) {
         cx.at_new(
             new.version.span,
             format!("additive change without a version increment (still {nv})"),
@@ -106,8 +68,6 @@ fn compare(old: &Protocol, new: &Protocol, retire: bool) -> Vec<Diagnostic> {
     sorted(cx.out)
 }
 
-/// Identity of an item across versions: kind and name, or the ordinal of a
-/// `reserved` item.
 #[derive(PartialEq, Eq)]
 enum Key<'a> {
     Named(&'a str),
@@ -160,7 +120,6 @@ fn items(cx: &mut Cx<'_>) {
             .find(|(_, n)| key(n) == key(oi))
         else {
             match oi {
-                // Retired: its ordinal stays reserved, for good.
                 Item::Method(m) if cx.retire => {
                     let o = m.ordinal.value;
                     if !new.reserved().any(|r| r.ordinal.value == o) {
@@ -404,10 +363,6 @@ fn enumeration(cx: &mut Cx<'_>, o: &Enum, n: &Enum) {
     }
 }
 
-/// Whether a value of type `ty` can reference a capability (`cap`, `cap<T>`,
-/// `endpoint<P>`), at any depth. An older decoder skips an unknown field's
-/// bytes but not the capabilities they index, so such a field cannot be
-/// appended (`spec/IDL.md` section 4).
 fn carries_cap(p: &Protocol, ty: &Type, depth: u32) -> bool {
     if depth > 64 {
         return true;
@@ -423,9 +378,6 @@ fn carries_cap(p: &Protocol, ty: &Type, depth: u32) -> bool {
     }
 }
 
-/// Whether an absent field of type `ty` has a default (`spec/IDL.md`
-/// section 4). `depth` bounds the walk; the parser already rejects recursive
-/// structs.
 fn has_default(p: &Protocol, ty: &Type, depth: u32) -> bool {
     if depth > 64 {
         return false;
@@ -453,8 +405,6 @@ fn has_default(p: &Protocol, ty: &Type, depth: u32) -> bool {
     }
 }
 
-/// Type equality as written, ignoring positions. Named types compare by
-/// name; the named items themselves are compared as items.
 fn same_type(a: &Type, b: &Type) -> bool {
     match (&a.kind, &b.kind) {
         (TypeKind::Array(x), TypeKind::Array(y)) | (TypeKind::Option(x), TypeKind::Option(y)) => {
@@ -488,8 +438,7 @@ fn type_str(t: &Type) -> String {
     }
 }
 
-/// Whether two versions differ only in doc comments (and positions).
-fn same_ignoring_docs(a: &Protocol, b: &Protocol) -> bool {
+fn same(a: &Protocol, b: &Protocol) -> bool {
     a.items.len() == b.items.len()
         && a.items.iter().zip(&b.items).all(|(x, y)| match (x, y) {
             (Item::Method(x), Item::Method(y)) => {

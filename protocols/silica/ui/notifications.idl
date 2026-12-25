@@ -1,28 +1,15 @@
-// Desktop notification protocol (`silica.ui.Notifications`).
-
-/// Desktop notification banner and history service hosted by the desktop shell.
-///
-/// Applications holding `notify` (declared via `caps = ["notify"]` in
-/// `silica-app.toml`) post notifications whose `app_id` is attested by the
-/// kernel capability badge, never self-claimed. The shell holds `shell` to
-/// display banners, track read/dismissed state, toggle Do Not Disturb, and
-/// invoke user-selected notification actions.
 protocol silica.ui.Notifications version 2 {
     scopes {
-        /// Post and dismiss notifications attributed to this caller's app identity.
         notify = 0,
-        /// List, watch, respond to, dismiss any notification, and toggle Do Not Disturb.
         shell = 1,
     }
 
-    /// Why a notification request was refused.
     enum Error : u32 {
         too_many = 1,
         unknown_id = 2,
         invalid = 3,
     }
 
-    /// One stored desktop notification.
     struct NotificationItem {
         id: u64,
         app_id: string,
@@ -34,31 +21,17 @@ protocol silica.ui.Notifications version 2 {
         read: bool,
     }
 
-    /// Post a desktop notification with optional action button labels and icon name.
-    /// Returns the assigned monotonic notification identifier.
     post @1 (title: string, body: string, actions: array<string>, icon: string) -> (id: u64) error Error requires notify | shell;
 
-    /// Dismiss notification `id` (callers with `notify` alone may dismiss only their own).
-    /// Idempotent (`unknown_id` if already dismissed).
     dismiss @2 (id: u64) -> () error Error requires notify | shell;
 
-    /// Return all active/recent notifications and current Do Not Disturb state.
     list @3 () -> (items: array<NotificationItem>, dnd: bool) requires shell;
 
-    /// Register `note` to be signaled whenever a notification arrives, changes, or DND toggles.
     watch @4 (note: cap<Notification>) -> () error Error requires shell;
 
-    /// Record that the user clicked action `action_index` on notification `id` and dismiss it.
     respond @5 (id: u64, action_index: u32) -> () error Error requires shell;
 
-    /// Enable or disable Do Not Disturb (suppresses banner popups while preserving history).
     set_dnd @6 (enabled: bool) -> () requires shell;
 
-    /// Register a caller-lent 4 KiB event `ring` and `note` to receive
-    /// caller-scoped notification interaction events (`Clicked` / `Closed`)
-    /// for notifications owned by this caller (version 2).
-    ///
-    /// Each 16-byte record in `ring` packs `[id: u64 LE, kind: u32 LE,
-    /// action_index: u32 LE]` where `kind` is `1` (`Clicked`) or `2` (`Closed`).
     watch_events @7 (ring: cap<Frame>, note: cap<Notification>) -> () error Error requires notify | shell;
 }

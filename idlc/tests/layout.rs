@@ -1,4 +1,3 @@
-//! M0 scaffold check: the sample protocol the M0 exit test round-trips exists.
 use std::path::Path;
 
 #[test]
