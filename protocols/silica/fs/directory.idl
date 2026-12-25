@@ -1,4 +1,4 @@
-protocol silica.fs.Directory version 4 {
+protocol silica.fs.Directory version 5 {
     scopes {
         read = 0,
         write = 1,
@@ -79,4 +79,6 @@ protocol silica.fs.Directory version 4 {
     recover @17 (key: bytes) -> () error Error requires admin;
 
     move_new @18 (name: string, to: cap<Endpoint>, new_name: string) -> () error Error requires write & delete;
+
+    set_modified @19 (modified_ns: u64) -> () error Error requires write;
 }
