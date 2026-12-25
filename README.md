@@ -7,6 +7,7 @@ Silica's protocol definitions (`protocols/`), compiler (`idlc`), and `#![no_std]
 | Crate | Role |
 | --- | --- |
 | `idlc` | `silica-idlc` compiler & CLI: lexer/parser (`parse.rs`), semantic checks (`check.rs`), additive/retirement compatibility checker (`compat.rs`), Rust generator (`rustgen.rs`), Markdown doc generator (`docgen.rs`), JSON schema exporter (`schemagen.rs`). |
+| `protocols` | `silica-interfaces`: the protocol files as a crate. A build script generates from them with `idlc::build(&silica_interfaces::sources(&["silica/net/tcp.idl"]))`. |
 | `rt` | `silica-idl-rt`: `#![no_std]`, zero `alloc`, zero `unsafe` wire codec (`codec.rs`), framing (`message.rs`), `Array` views (`array.rs`), `ClientCore`/`Transport` (`client.rs`), and `messages` fuzz target (`rt/fuzz/`). |
 
 ## Protocols (`protocols/`)
