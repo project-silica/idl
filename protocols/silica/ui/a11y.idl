@@ -1,15 +1,4 @@
-// Accessibility tree protocol exposed by every desktop application and
-// aggregated by the compositor into the root desktop accessibility tree.
-
-/// Structured accessibility tree inspection and semantic action dispatch.
-///
-/// Every widget in the desktop chrome and every application publishes nodes
-/// describing its role, accessible name, live value, state flags, pixel bounds,
-/// and supported actions. On `revoked` or `peer_gone`, the caller discards its
-/// handle and re-queries the compositor or owning surface. On `cancelled`,
-/// `snapshot` is always safe to retry; `perform` may have taken effect.
 protocol silica.ui.A11y version 2 {
-    /// Semantic role of an accessibility node.
     enum Role : u32 {
         window = 1,
         panel = 2,
@@ -49,7 +38,6 @@ protocol silica.ui.A11y version 2 {
         progress_bar = 36,
     }
 
-    /// Semantic action that can be invoked on an accessibility node.
     enum Action : u32 {
         activate = 1,
         focus = 2,
@@ -63,51 +51,31 @@ protocol silica.ui.A11y version 2 {
         collapse = 10,
     }
 
-    /// Why an accessibility action was refused.
     enum Error : u32 {
         unknown_node = 1,
         unsupported_action = 2,
         disabled = 3,
     }
 
-    /// One node of an accessibility tree snapshot.
     struct Node {
-        /// Stable node identifier within this tree (non-zero; 0 means root parent).
         id: u32,
-        /// Identifier of this node's parent, or 0 for the root node.
         parent: u32,
-        /// Semantic widget role.
         role: Role,
-        /// Human-readable accessible name (e.g. "Active Capabilities").
         name: string,
-        /// Current live value (e.g. "3 grants", "65%", "2.5G connected").
         value: string,
-        /// State bitmask: bit 0 focused, 1 selected, 2 checked, 3 disabled, 4 expanded,
-        /// 5 live (the value changes on its own, as a clock does; assistive
-        /// technology announces it politely and screen comparisons skip it).
         state_flags: u32,
-        /// Bounding box in logical screen or surface pixels.
         x: i32,
         y: i32,
         width: u32,
         height: u32,
-        /// Supported actions bitmask (`1 << (action - 1)`).
         actions: u32,
     }
 
-    /// Read a page of accessibility nodes starting at `start_index`.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     snapshot @1 (start_index: u32) -> (nodes: array<Node>, total: u32, generation: u64);
 
-    /// Perform semantic `action` on `node_id`.
-    /// Not idempotent for state-toggling actions; check `snapshot` after `cancelled`.
     perform @2 (node_id: u32, action: Action) -> () error Error;
 
-    /// Serialize the full aggregated desktop accessibility tree (across all monitors)
-    /// into a caller-lent writable `Frame` (Move 3: dynamic holder-paid buffer, no
-    /// 256-node or 64 KiB ceiling) (version 2).
     snapshot_frame @3 (dst: cap<Frame>) -> (bytes: u32, total: u32, generation: u64) error Error;
 
-    /// Perform semantic `action` with a UTF-8 `value` argument (e.g. `set_value`) on `node_id` (version 2).
     perform_value @4 (node_id: u32, action: Action, value: string) -> () error Error;
 }

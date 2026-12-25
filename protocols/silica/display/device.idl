@@ -1,42 +1,15 @@
-// The display device class protocol, as every display driver provides it.
-
-/// A display: a screen of pixels in one mode, and a way to put pixels on it.
-///
-/// The pixels live in the client's memory, not the driver's: the client
-/// lends a frame (`attach`), draws in it, and says which rectangle changed
-/// (`present`); the driver reads that rectangle and puts it on the screen.
-/// A driver that ends takes nothing of the client's with it, and one that
-/// scans out from memory directly needs no copy at all. The driver only
-/// reads the frame.
-///
-/// One client draws at a time: an `attach` while the frame of the last one
-/// is still there (its client has not taken it back, or ended) is refused,
-/// so nobody else who holds the driver's endpoint can take the screen over
-/// (version 2; before, it replaced the frame unnoticed). A client that
-/// hears its driver ended (the device manager's death notice) opens the
-/// new one, attaches again and presents the whole screen.
-/// Version 3 adds multi-output enumeration (`outputs`), per-output frame
-/// attachment and presentation (`attach_output`, `present_output` with
-/// optional completion notification for zero-poll vsync pacing), and an
-/// optional hardware cursor plane (`set_cursor`). Single-output callers
-/// (`mode`, `attach`, `present`) continue targeting output 0 unchanged.
 protocol silica.display.Device version 5 {
-    /// How pixels are laid out.
     enum Format : u32 {
-        /// Four bytes a pixel, in memory order red, green, blue, unused.
         rgbx = 1,
-        /// Four bytes a pixel, in memory order blue, green, red, unused.
         bgrx = 2,
     }
 
-    /// The mode: the screen's size and its pixels' format.
     struct Mode {
         width: u32,
         height: u32,
         format: Format,
     }
 
-    /// A rectangle of the screen, in pixels from its top left corner.
     struct Rect {
         x: u32,
         y: u32,
@@ -44,75 +17,41 @@ protocol silica.display.Device version 5 {
         height: u32,
     }
 
-    /// One scanout / output of a display device (version 3).
     struct Output {
-        /// Stable output identifier (0 for the primary output).
         id: u32,
-        /// Current mode of this output.
         mode: Mode,
-        /// Layout position in virtual desktop coordinates.
         x: i32,
         y: i32,
-        /// Nominal refresh rate in millihertz (e.g. 60000 for 60 Hz; 0 if unknown).
         refresh_mhz: u32,
-        /// Whether a display is currently connected on this output.
         connected: bool,
     }
 
-    /// Why a call was refused.
     enum Error : u32 {
-        /// The frame is not one the driver can read.
         bad_memory = 1,
-        /// No frame is attached.
         not_attached = 2,
-        /// The rectangle is not on the screen, or its pixels are not all
-        /// in the frame (a pixel may start at any byte of it).
         outside = 3,
-        /// Another client's frame is attached (version 2).
         in_use = 4,
-        /// No output with that identifier exists on this device (version 3).
         no_such_output = 5,
     }
 
-    /// The mode the display is in. Version 4 clients watch for changes.
     mode @1 () -> (mode: Mode);
 
-    /// Show pixels from `pixels`, a frame of the caller's, from now on.
     attach @2 (pixels: cap<Frame>) -> () error Error;
 
-    /// Put `rect` on the screen. Its pixels are read from the attached
-    /// frame, in the mode's format: its top left pixel at byte `offset`,
-    /// each row `stride` pixels after the one before. Returns when they
-    /// have been read: the client may draw over them.
     present @3 (rect: Rect, offset: u64, stride: u32) -> () error Error;
 
-    /// All outputs (scanouts) exposed by this display device (version 3).
     outputs @4 () -> (outputs: array<Output>);
 
-    /// Attach `pixels` to `output` (single-holder per output, version 3).
     attach_output @5 (output: u32, pixels: cap<Frame>) -> () error Error;
 
-    /// Present `rect` from the frame attached to `output`. If `done` is given,
-    /// the driver signals it when the scanout/flush completes (version 3).
     present_output @6 (output: u32, rect: Rect, offset: u64, stride: u32, done: option<cap<Notification>>) -> () error Error;
 
-    /// Update the optional hardware cursor on `output` (64x64 RGBA in `pixels`,
-    /// or `none` to hide or only reposition when already set, version 3).
     set_cursor @7 (output: u32, pixels: option<cap<Frame>>, x: i32, y: i32, hot_x: u32, hot_y: u32) -> () error Error;
 
-    /// Subscribe the attached holder to coalesced scanout changes. Supply
-    /// its current frame as proof. Read outputs after subscribing and after
-    /// each signal. On change revoke the old frames, attach and repaint.
     watch_modes @8 (output: u32, pixels: cap<Frame>, changed: cap<Notification>) -> () error Error;
 
-    /// Set a variable scanout's dimensions. Requires the attached frame.
-    /// Fixed devices and unsupported dimensions return outside unchanged.
     select_mode @9 (output: u32, pixels: cap<Frame>, width: u32, height: u32) -> () error Error;
 
-    /// Present a GPU resource (`res_id`) directly onto `output`'s scanout plane
-    /// with zero CPU copy or readback (version 5). The caller must hold the
-    /// output attachment, and `res_id` must be a live GPU resource matching the
-    /// output's dimensions. Software-only displays return `bad_memory`.
     present_gpu @10 (
         output: u32,
         res_id: u32,

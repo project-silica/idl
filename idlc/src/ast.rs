@@ -1,40 +1,30 @@
-//! Typed syntax tree of one protocol file (`spec/IDL.md` section 2).
-//!
-//! Every name, number and type carries the position where it was written, so
-//! the semantic checks can report file, line and column.
-
 use std::fmt;
 use std::path::PathBuf;
 
-/// A 1-based line and column (column counted in characters).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Span {
     pub line: u32,
     pub col: u32,
 }
 
-/// An identifier as written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ident {
     pub name: String,
     pub span: Span,
 }
 
-/// An integer literal (decimal or `0x` hexadecimal) as written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Int {
     pub value: u64,
     pub span: Span,
 }
 
-/// A dotted protocol name such as `sample.Echo`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PName {
     pub segments: Vec<Ident>,
 }
 
 impl PName {
-    /// Position of the first segment.
     pub fn span(&self) -> Span {
         self.segments[0].span
     }
@@ -52,19 +42,15 @@ impl fmt::Display for PName {
     }
 }
 
-/// One parsed `.idl` file: exactly one protocol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Protocol {
-    /// The file the protocol was read from, as given to the parser.
     pub file: PathBuf,
-    pub docs: Vec<String>,
     pub name: PName,
     pub version: Int,
     pub items: Vec<Item>,
 }
 
 impl Protocol {
-    /// The item declared with `name`, if any.
     pub fn item(&self, name: &str) -> Option<&Item> {
         self.items
             .iter()
@@ -111,7 +97,6 @@ impl Protocol {
     }
 }
 
-/// An item of a protocol, in declaration order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
     Method(Method),
@@ -122,7 +107,6 @@ pub enum Item {
 }
 
 impl Item {
-    /// The declared name; `reserved` and `scopes` items have none.
     pub fn name(&self) -> Option<&Ident> {
         match self {
             Item::Method(m) => Some(&m.name),
@@ -133,40 +117,32 @@ impl Item {
     }
 }
 
-/// `scopes { name = bit, ... }`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scopes {
-    pub docs: Vec<String>,
     pub span: Span,
     pub entries: Vec<Scope>,
 }
 
-/// `name = bit` inside a `scopes` block.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub bit: Int,
 }
 
-/// Disjunction (`|`) of conjunctions (`&`) of scope names in `requires`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeExpr {
     pub span: Span,
     pub any_of: Vec<Vec<Ident>>,
 }
 
-/// `deprecated` or `deprecated "reason"` on a method.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deprecation {
     pub span: Span,
     pub reason: Option<String>,
 }
 
-/// `name @ordinal (params) -> (results) error E requires S deprecated "msg";`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Method {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub ordinal: Int,
     pub params: Vec<Field>,
@@ -176,32 +152,25 @@ pub struct Method {
     pub deprecated: Option<Deprecation>,
 }
 
-/// `reserved @ordinal;`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reserved {
-    pub docs: Vec<String>,
     pub ordinal: Int,
 }
 
-/// `struct Name { fields }`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Struct {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub fields: Vec<Field>,
 }
 
-/// `enum Name : width { variants }`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enum {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub width: Width,
     pub width_span: Span,
     pub variants: Vec<Variant>,
 }
 
-/// Declared width of an enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Width {
     U8,
@@ -210,7 +179,6 @@ pub enum Width {
 }
 
 impl Width {
-    /// Largest value the width holds.
     pub fn max(self) -> u64 {
         match self {
             Width::U8 => u8::MAX.into(),
@@ -228,23 +196,18 @@ impl Width {
     }
 }
 
-/// `name = value`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Variant {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub value: Int,
 }
 
-/// `name: type` in a parameter list, result list or struct.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
-    pub docs: Vec<String>,
     pub name: Ident,
     pub ty: Type,
 }
 
-/// A type as written, with its position.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Type {
     pub kind: TypeKind,
@@ -266,15 +229,11 @@ pub enum TypeKind {
     Bytes,
     Array(Box<Type>),
     Option(Box<Type>),
-    /// `cap` (`None`) or `cap<T>`.
     Cap(Option<ObjType>),
-    /// `endpoint<P>`.
     Endpoint(PName),
-    /// A struct or enum of this protocol.
     Named(Ident),
 }
 
-/// Kernel object types a `cap<T>` may name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjType {
     Untyped,

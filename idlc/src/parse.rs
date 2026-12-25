@@ -1,7 +1,3 @@
-//! Lexer and recursive-descent parser for the grammar of `spec/IDL.md`
-//! section 2. Syntax errors stop the parse of a file at the first one; the
-//! semantic rules are checked afterwards by [`super::check`].
-
 use std::path::Path;
 
 use super::Diagnostic;
@@ -15,7 +11,6 @@ enum Tok {
     Ident(String),
     Int(u64),
     Str(String),
-    Doc(String),
     Punct(char),
     Arrow,
     Eof,
@@ -27,7 +22,6 @@ impl Tok {
             Tok::Ident(s) => format!("`{s}`"),
             Tok::Int(v) => format!("integer `{v}`"),
             Tok::Str(s) => format!("string \"{s}\""),
-            Tok::Doc(_) => "a doc comment".to_string(),
             Tok::Punct(c) => format!("`{c}`"),
             Tok::Arrow => "`->`".to_string(),
             Tok::Eof => "end of file".to_string(),
@@ -42,7 +36,7 @@ struct Token {
 
 type PResult<T> = Result<T, (Span, String)>;
 
-fn lex(src: &str) -> PResult<Vec<Token>> {
+fn lex(src: &str, published: bool) -> PResult<Vec<Token>> {
     let chars: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
     let (mut i, mut line, mut col) = (0usize, 1u32, 1u32);
@@ -66,16 +60,9 @@ fn lex(src: &str) -> PResult<Vec<Token>> {
             while end < chars.len() && chars[end] != '\n' {
                 end += 1;
             }
-            // `///` (but not `////`) is a doc comment.
-            let is_doc = chars.get(i + 2) == Some(&'/') && chars.get(i + 3) != Some(&'/');
-            if is_doc {
-                let text: String = chars[i + 3..end].iter().collect();
-                let text = text.strip_suffix('\r').unwrap_or(&text);
-                let text = text.strip_prefix(' ').unwrap_or(text);
-                out.push(Token {
-                    tok: Tok::Doc(text.to_string()),
-                    span,
-                });
+
+            if !published {
+                return Err((span, "an interface has no comments".to_string()));
             }
             col += (end - i) as u32;
             i = end;
@@ -259,15 +246,6 @@ impl Parser {
         }
     }
 
-    fn docs(&mut self) -> Vec<String> {
-        let mut docs = Vec::new();
-        while let Tok::Doc(d) = self.peek() {
-            docs.push(d.clone());
-            self.bump();
-        }
-        docs
-    }
-
     fn pname(&mut self) -> PResult<PName> {
         let mut segments = vec![self.ident()?];
         while self.is_punct('.') {
@@ -278,7 +256,6 @@ impl Parser {
     }
 
     fn file(&mut self, file: &Path) -> PResult<Protocol> {
-        let docs = self.docs();
         self.word("protocol")?;
         let name = self.pname()?;
         self.word("version")?;
@@ -286,11 +263,10 @@ impl Parser {
         self.punct('{')?;
         let mut items = Vec::new();
         loop {
-            let item_docs = self.docs();
-            if item_docs.is_empty() && self.is_punct('}') {
+            if self.is_punct('}') {
                 break;
             }
-            items.push(self.item(item_docs)?);
+            items.push(self.item()?);
         }
         self.punct('}')?;
         if *self.peek() != Tok::Eof {
@@ -298,14 +274,13 @@ impl Parser {
         }
         Ok(Protocol {
             file: file.to_path_buf(),
-            docs,
             name,
             version,
             items,
         })
     }
 
-    fn item(&mut self, docs: Vec<String>) -> PResult<Item> {
+    fn item(&mut self) -> PResult<Item> {
         let reserved_form = self.is_word("reserved")
             && *self.peek_at(1) == Tok::Punct('@')
             && matches!(self.peek_at(2), Tok::Int(_))
@@ -315,7 +290,7 @@ impl Parser {
             self.punct('@')?;
             let ordinal = self.int()?;
             self.punct(';')?;
-            return Ok(Item::Reserved(Reserved { docs, ordinal }));
+            return Ok(Item::Reserved(Reserved { ordinal }));
         }
         if self.is_word("struct") {
             self.bump();
@@ -323,7 +298,7 @@ impl Parser {
             self.punct('{')?;
             let fields = self.fields('}')?;
             self.punct('}')?;
-            return Ok(Item::Struct(Struct { docs, name, fields }));
+            return Ok(Item::Struct(Struct { name, fields }));
         }
         if self.is_word("enum") {
             self.bump();
@@ -348,7 +323,6 @@ impl Parser {
             }
             self.punct('}')?;
             return Ok(Item::Enum(Enum {
-                docs,
                 name,
                 width,
                 width_span,
@@ -361,26 +335,17 @@ impl Parser {
             self.punct('{')?;
             let mut entries = Vec::new();
             while !self.is_punct('}') {
-                let sdocs = self.docs();
                 let name = self.ident()?;
                 self.punct('=')?;
                 let bit = self.int()?;
-                entries.push(Scope {
-                    docs: sdocs,
-                    name,
-                    bit,
-                });
+                entries.push(Scope { name, bit });
                 if !self.is_punct(',') {
                     break;
                 }
                 self.bump();
             }
             self.punct('}')?;
-            return Ok(Item::Scopes(Scopes {
-                docs,
-                span,
-                entries,
-            }));
+            return Ok(Item::Scopes(Scopes { span, entries }));
         }
         if !matches!(self.peek(), Tok::Ident(_)) {
             return self.unexpected("a method, `reserved`, `scopes`, `struct` or `enum`");
@@ -430,7 +395,6 @@ impl Parser {
         };
         self.punct(';')?;
         Ok(Item::Method(Method {
-            docs,
             name,
             ordinal,
             params,
@@ -450,15 +414,13 @@ impl Parser {
         Ok(all)
     }
 
-    /// `fields?` up to (not including) `close`.
     fn fields(&mut self, close: char) -> PResult<Vec<Field>> {
         let mut fields = Vec::new();
         while !self.is_punct(close) {
-            let docs = self.docs();
             let name = self.ident()?;
             self.punct(':')?;
             let ty = self.ty()?;
-            fields.push(Field { docs, name, ty });
+            fields.push(Field { name, ty });
             if !self.is_punct(',') {
                 break;
             }
@@ -468,11 +430,10 @@ impl Parser {
     }
 
     fn variant(&mut self) -> PResult<Variant> {
-        let docs = self.docs();
         let name = self.ident()?;
         self.punct('=')?;
         let value = self.int()?;
-        Ok(Variant { docs, name, value })
+        Ok(Variant { name, value })
     }
 
     fn ty(&mut self) -> PResult<Type> {
@@ -533,13 +494,12 @@ impl Parser {
     }
 }
 
-/// Parse the text of one protocol file. Reports the first syntax error.
-pub fn parse_syntax(file: &Path, src: &str) -> Result<Protocol, Diagnostic> {
+pub fn parse_syntax(file: &Path, src: &str, published: bool) -> Result<Protocol, Diagnostic> {
     let to_diag = |(span, message): (Span, String)| Diagnostic {
         file: file.to_path_buf(),
         span,
         message,
     };
-    let toks = lex(src).map_err(to_diag)?;
+    let toks = lex(src, published).map_err(to_diag)?;
     Parser { toks, pos: 0 }.file(file).map_err(to_diag)
 }

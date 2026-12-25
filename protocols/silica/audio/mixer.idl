@@ -1,27 +1,10 @@
-// Capability-scoped audio mixer service protocol (`audiod`).
-
-/// Capability-scoped PCM audio mixer sitting over `silica.audio.Device`
-/// (`hda` / `virtio-sound`).
-///
-/// Clients lend their own shared PCM rings (Move #3: the holder pays). `audiod`
-/// mixes active playback streams with saturating SIMD arithmetic, recovers
-/// automatically if the underlying audio driver restarts (<= 250 ms), and arms
-/// zero timers when silent (`0` idle wakeups).
-///
-/// On `revoked`, the caller's stream/mixer grant was withdrawn. On `peer_gone`,
-/// `audiod` restarted; callers reopen their playback stream on the preserved
-/// service endpoint.
 protocol silica.audio.Mixer version 3 {
     scopes {
-        /// Open and control playback streams.
         play = 0,
-        /// Open capture streams.
         capture = 1,
-        /// Select hardware outputs and adjust master volume/mute.
         control = 2,
     }
 
-    /// Why a mixer call was refused or failed.
     enum Error : u32 {
         bad_memory = 1,
         no_device = 2,
@@ -29,23 +12,16 @@ protocol silica.audio.Mixer version 3 {
         unknown_stream = 4,
         unknown_output = 5,
         hardware = 6,
-        /// Caller requested a scope or format not permitted by its capability (version 2).
         refused = 7,
-        /// Unsupported sample rate, channel count, or sample format (version 2).
         unsupported_format = 8,
     }
 
-    /// PCM sample encoding for client streams (version 2).
     enum SampleFormat : u32 {
-        /// Signed 16-bit little-endian interleaved PCM.
         s16le = 1,
-        /// Signed 24-bit little-endian packed in 32-bit low bits (sign-extended i32).
         s24le = 2,
-        /// IEEE-754 32-bit floating-point interleaved PCM (`[-1.0, 1.0]`).
         f32le = 3,
     }
 
-    /// One discovered hardware audio output.
     struct OutputInfo {
         id: u32,
         name: string,
@@ -54,7 +30,6 @@ protocol silica.audio.Mixer version 3 {
         active: bool,
     }
 
-    /// One discovered hardware audio capture input (version 2).
     struct InputInfo {
         id: u32,
         name: string,
@@ -64,19 +39,13 @@ protocol silica.audio.Mixer version 3 {
         muted: bool,
     }
 
-    /// Live playback or capture stream clock and DMA latency (version 2).
     struct StreamClock {
-        /// Cumulative client frames consumed (playback) or produced (capture).
         frames_processed: u64,
-        /// Estimated hardware DMA pipeline latency in client-rate frames.
         latency_frames: u32,
-        /// Stream sample rate in Hz.
         sample_rate_hz: u32,
-        /// Whether hardware DMA is currently active for this stream.
         running: bool,
     }
 
-    /// Live mixer telemetry and zero-idle-wakeup counters.
     struct MixerStats {
         frames_mixed: u64,
         underruns: u64,
@@ -87,48 +56,24 @@ protocol silica.audio.Mixer version 3 {
         idle_wakeups: u64,
     }
 
-    /// Open a playback stream backed by a caller-lent shared PCM ring and wakeup
-    /// notification. Safe to retry on a fresh ring after `peer_gone`.
     open_playback @1 (label: string, ring: cap<Frame>, events: cap<Notification>) -> (stream_id: u32, sample_rate_hz: u32, channels: u32, period_frames: u32) error Error requires play;
 
-    /// Close an open stream and release its ring mapping.
-    /// Idempotent (`unknown_stream` if already closed) and safe to retry.
     close_stream @2 (stream_id: u32) -> () error Error requires play | capture;
 
-    /// Set per-stream volume (`0..=100`) and mute state.
-    /// Idempotent and safe to retry after `cancelled`.
     set_stream_volume @3 (stream_id: u32, volume_pct: u32, muted: bool) -> () error Error requires play;
 
-    /// List available hardware audio outputs and current master volume/mute.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     list_outputs @4 () -> (outputs: array<OutputInfo>, master_volume_pct: u32, muted: bool);
 
-    /// Switch the active hardware output device by `output_id`.
-    /// Idempotent and safe to retry after `cancelled`.
     select_output @5 (output_id: u32) -> () error Error requires control;
 
-    /// Set master volume (`0..=100`) and mute state.
-    /// Idempotent and safe to retry after `cancelled`.
     set_master_volume @6 (volume_pct: u32, muted: bool) -> () error Error requires control;
 
-    /// Read live frame mixing, underrun, restart, and idle-wakeup counters.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     stats @7 () -> (stats: MixerStats);
 
-    /// List available hardware audio capture inputs and global input mute state (version 2).
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     list_inputs @8 () -> (inputs: array<InputInfo>, muted: bool);
 
-    /// Switch the active hardware capture input device by `input_id` (version 2).
-    /// Idempotent and safe to retry after `cancelled`.
     select_input @9 (input_id: u32) -> () error Error requires control;
 
-    /// Open a playback stream with arbitrary client sample rate (`8000..=192000`),
-    /// channel count (`1..=8`), and sample format (`s16le`/`s24le`/`f32le`) (version 2).
-    ///
-    /// Returns a `wake` notification that the caller signals whenever it writes
-    /// new PCM frames into `ring` so `audiod` resumes hardware DMA immediately
-    /// after idle silence while preserving strictly `0` idle wakeups.
     open_playback_v2 @10 (
         label: string,
         sample_rate_hz: u32,
@@ -144,13 +89,6 @@ protocol silica.audio.Mixer version 3 {
         period_frames: u32
     ) error Error requires play;
 
-    /// Open a capture (microphone) stream backed by a caller-lent shared PCM ring
-    /// with arbitrary client sample rate (`8000..=192000`), channel count (`1..=8`),
-    /// and sample format (`s16le`/`s24le`/`f32le`) (version 2).
-    ///
-    /// `audiod` signals `events` when new captured PCM frames are written into
-    /// `ring`. The caller may signal `wake` after draining `ring` to resume capture
-    /// if the ring overflowed.
     open_capture @11 (
         label: string,
         sample_rate_hz: u32,
@@ -166,29 +104,13 @@ protocol silica.audio.Mixer version 3 {
         period_frames: u32
     ) error Error requires capture;
 
-    /// Read exact stream frame clock and hardware DMA latency for an open
-    /// playback or capture stream (version 2).
     stream_clock @12 (stream_id: u32) -> (clock: StreamClock) error Error requires play | capture;
 
-    /// Mint an isolated, scope-attenuated `silica.audio.Mixer` capability whose
-    /// liveness is bound to `watch` via kernel `CapNotice` (version 2).
-    ///
-    /// Every requested scope bit in `scopes` must be a subset of the caller's
-    /// scopes (`refused` otherwise). Revoking or destroying `watch` immediately
-    /// silences and tears down every playback and capture stream belonging to
-    /// the delegated grant within one hardware period and rejects future calls.
     delegate @13 (scopes: u64, watch: cap<Notification>) -> (mixer: cap<Endpoint>) error Error requires control;
 
-    /// Set global microphone capture mute state (version 2).
-    /// Idempotent and safe to retry after `cancelled`.
     set_input_mute @14 (muted: bool) -> () error Error requires control;
 
-    /// Register `note` to be signalled whenever an audio output or capture
-    /// device is hotplugged, removed, or the active device changes (version 3).
     watch_devices @15 (note: cap<Notification>) -> () error Error requires play | capture | control;
 
-    /// Request a low-latency mixing period (`128..=2048` frames, e.g. 128 frames
-    /// = 2.67 ms @ 48 kHz for WebAudio/WebRTC) for an open stream (version 3).
-    /// Returns the actual active period in frames.
     set_period_frames @16 (stream_id: u32, period_frames: u32) -> (actual_period_frames: u32) error Error requires play | capture;
 }

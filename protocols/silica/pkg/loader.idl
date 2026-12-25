@@ -1,36 +1,13 @@
-// Capability-scoped dynamic library loader (Phase 1): resolves DT_NEEDED
-// shared objects strictly from authorized signed library bundles with zero
-// ambient filesystem lookup.
-
-/// Resolves shared library objects (`DT_NEEDED`, `dlopen`) by SONAME within
-/// the caller's authorized signed `pkgstore` library bundles.
-///
-/// Every `load` returns a read-only executable `Frame` capability holding the
-/// verified ELF image and its exact byte length so `ld-silica.so` can map
-/// immutable `.text`/`.rodata` zero-copy across processes while allocating
-/// private writable `.data`/GOT pages from the process's own Untyped.
-///
-/// Revoking a caller's `Loader` capability stops any further library lookups
-/// immediately; revoking a library bundle's backing frames unmaps them across
-/// all holders in O(1).
 protocol silica.pkg.Loader version 1 {
     scopes {
-        /// Resolve authorized SONAMEs via `load`.
         load = 0,
     }
 
-    /// Why a library lookup was refused.
     enum Error : u32 {
-        /// No authorized bundle provides a library with that SONAME.
         not_found = 1,
-        /// Invalid SONAME (empty, too long, or contains path separators / `..`).
         invalid = 2,
-        /// Backing bundle read or integrity check failed.
         io = 3,
     }
 
-    /// Look up `soname` (e.g. `libc.so`, `libc++.so`, `libvulkan_silica.so`)
-    /// strictly within the caller's authorized bundles. Returns the exact file
-    /// byte length and a read-only executable `Frame` capability.
     load @1 (soname: string) -> (len: u64, frame: cap<Frame>) error Error requires load;
 }

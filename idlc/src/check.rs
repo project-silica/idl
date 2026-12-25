@@ -1,13 +1,9 @@
-//! Semantic rules of `spec/IDL.md` sections 1 and 2. Every violation is one
-//! [`Diagnostic`] with file, line and column; all of them are reported.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::Diagnostic;
 use super::ast::{Field, Ident, Int, Item, PName, Protocol, Span, Type, TypeKind};
 
-/// Rust keywords (strict, reserved and weak, edition 2024). No IDL name may be one.
 const RUST_KEYWORDS: &[&str] = &[
     "as",
     "async",
@@ -66,7 +62,6 @@ const RUST_KEYWORDS: &[&str] = &[
     "macro_rules",
 ];
 
-/// `snake_case`: lowercase words of letters and digits joined by single underscores.
 pub fn is_snake_case(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.split('_').all(|w| {
@@ -76,12 +71,10 @@ pub fn is_snake_case(s: &str) -> bool {
         })
 }
 
-/// `CamelCase`: an uppercase letter, then letters and digits, no underscores.
 pub fn is_camel_case(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_uppercase()) && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// `EchoError` -> `echo_error` (used for the file name of a protocol).
 pub fn to_snake_case(s: &str) -> String {
     let cs: Vec<char> = s.chars().collect();
     let mut out = String::new();
@@ -155,20 +148,17 @@ impl Ctx<'_> {
     }
 }
 
-/// Every rule that can be checked within one protocol file.
 pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
     let mut cx = Ctx {
         file: &p.file,
         out: Vec::new(),
     };
 
-    // Protocol name: segments snake_case except the last, which is CamelCase.
     let n = p.name.segments.len();
     for (i, seg) in p.name.segments.iter().enumerate() {
         cx.spelling(seg, "protocol", i + 1 == n);
     }
 
-    // Version: 1 ..= 2^32-1 (the wire header carries it as u32).
     if p.version.value < 1 || p.version.value > u64::from(u32::MAX) {
         cx.err(
             p.version.span,
@@ -180,7 +170,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         );
     }
 
-    // Item names: spelling and uniqueness.
     for item in &p.items {
         match item {
             Item::Method(m) => cx.spelling(&m.name, "method", false),
@@ -194,7 +183,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         &format!("protocol `{}`", p.name),
     );
 
-    // Ordinals.
     let in_range = |o: &Int| o.value >= 1 && o.value <= u64::from(u32::MAX);
     let mut reserved: HashMap<u64, Span> = HashMap::new();
     for r in p.reserved() {
@@ -251,7 +239,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         }
     }
 
-    // Field lists: spelling, uniqueness, types.
     let mut lists: Vec<(&[Field], String)> = Vec::new();
     for m in p.methods() {
         lists.push((&m.params, format!("parameters of `{}`", m.name.name)));
@@ -268,7 +255,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         cx.unique(fields.iter().map(|f| &f.name), scope);
     }
 
-    // Enums: variant spelling, uniqueness, values fit and are unique.
     for e in p.enums() {
         let mut values: HashMap<u64, (&str, Span)> = HashMap::new();
         for v in &e.variants {
@@ -302,7 +288,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         );
     }
 
-    // Scopes: at most one `scopes` block; snake_case unique names; unique bit positions 0..64.
     let mut scope_names: HashSet<&str> = HashSet::new();
     let mut first_scopes: Option<Span> = None;
     let mut scope_bits: HashMap<u64, (&str, Span)> = HashMap::new();
@@ -365,8 +350,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         }
     }
 
-    // Method errors name an enum of the protocol (and may not declare a `= 0`
-    // default variant, since canonical error encoding would elide `0`).
     for m in p.methods() {
         if let Some(err) = &m.error {
             match p.item(&err.name) {
@@ -396,7 +379,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         }
     }
 
-    // No struct contains itself, directly or through other structs.
     let mut contains: HashMap<&str, Vec<&str>> = HashMap::new();
     for s in p.structs() {
         let mut refs = Vec::new();
@@ -418,11 +400,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
         }
     }
 
-    // No array element carries a capability, at any depth: capabilities
-    // travel in the message's list in encoding order, and every decoding
-    // reads an array's elements without them (section 3), so a protocol
-    // declaring one could never send it. A rule of the language, not of
-    // one backend (`spec/IDL.md` section 6).
     let fields = p
         .structs()
         .flat_map(|s| s.fields.iter())
@@ -434,7 +411,6 @@ pub fn check_protocol(p: &Protocol) -> Vec<Diagnostic> {
     cx.out
 }
 
-/// Reports every `array<T>` within `ty` whose `T` can carry a capability.
 fn arrays_without_caps(cx: &mut Ctx<'_>, p: &Protocol, ty: &Type) {
     match &ty.kind {
         TypeKind::Array(t) if carries_cap(p, t, &mut HashSet::new()) => cx.err(
@@ -448,9 +424,6 @@ fn arrays_without_caps(cx: &mut Ctx<'_>, p: &Protocol, ty: &Type) {
     }
 }
 
-/// Whether a value of type `ty` can reference a capability, at any depth.
-/// `seen` holds the structs already looked into: a struct that contains
-/// itself is reported on its own, and adds nothing here.
 fn carries_cap<'p>(p: &'p Protocol, ty: &'p Type, seen: &mut HashSet<&'p str>) -> bool {
     match &ty.kind {
         TypeKind::Cap(_) | TypeKind::Endpoint(_) => true,
@@ -487,7 +460,6 @@ fn named_structs<'p>(p: &'p Protocol, ty: &'p Type, out: &mut Vec<&'p str>) {
     }
 }
 
-/// A path `start -> ... -> start` through `contains`, if one exists.
 fn cycle_from<'a>(
     start: &'a str,
     contains: &HashMap<&'a str, Vec<&'a str>>,
@@ -516,8 +488,6 @@ fn cycle_from<'a>(
     dfs(start, start, contains, &mut seen, &mut path).then_some(path)
 }
 
-/// Rules over the set of files compiled together: protocol names are unique
-/// and every `endpoint<P>` resolves to one of them.
 pub fn check_set(protocols: &[Protocol]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut names: HashMap<String, &Protocol> = HashMap::new();
@@ -569,7 +539,6 @@ fn endpoints(ty: &Type, f: &mut impl FnMut(&PName)) {
     }
 }
 
-/// `spec/IDL.md` section 1: protocol `a.b.Name` lives in `.../a/b/name.idl`.
 pub fn check_location(p: &Protocol) -> Option<Diagnostic> {
     let segs = &p.name.segments;
     let mut expected: Vec<String> = segs[..segs.len() - 1]

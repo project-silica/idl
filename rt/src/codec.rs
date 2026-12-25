@@ -1,61 +1,26 @@
-//! Encoding of values (`spec/IDL.md` section 3, "Encoding of values").
-
 use core::cell::Cell;
 use core::convert::Infallible;
 use core::fmt;
 
 use crate::{CapList, Capability, MAX_CAPS, MAX_DEPTH, MAX_MESSAGE};
 
-/// Why bytes and capabilities did not decode. Every variant means the input
-/// is malformed; the variants only say where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeError {
-    /// The input ends inside a value, or a length or count exceeds the bytes
-    /// that remain.
     Truncated,
-    /// A header field is invalid (zero ordinal, reserved flag, bad status,
-    /// payload length not matching the message length).
     BadHeader,
-    /// The message is not the one expected (wrong ordinal, request where a
-    /// reply was expected or the reverse).
     Unexpected,
-    /// The message is longer than [`MAX_MESSAGE`] or carries more than
-    /// [`crate::MAX_CAPS`] capabilities.
     TooLarge,
-    /// A `bool` byte other than 0 or 1.
     BadBool,
-    /// An `option` tag other than 0 or 1.
     BadOption,
-    /// A `string` that is not UTF-8.
     BadUtf8,
-    /// A capability index out of encoding order or past the list.
     BadCapIndex,
-    /// A capability whose reported object type is not the one the field
-    /// declares (`cap<T>`), or not an `Endpoint` (`endpoint<P>`).
     CapType,
-    /// A capability in a `cap<T>` or `endpoint<P>` field whose object type
-    /// the transport could not tell: it is not known to be what the field
-    /// declares, so it is refused, as one of another type is.
     CapTypeUntold,
-    /// A transferred capability that no field referenced.
     UnusedCap,
-    /// Field lists nested deeper than [`MAX_DEPTH`].
     TooDeep,
-    /// A field list ended before a field that has no default.
     MissingField,
-    /// A request carries fields after those of every list this provider's
-    /// version knows: a newer client asked for something this version
-    /// cannot honour (encoders leave out trailing fields that hold their
-    /// default, so only a field that says something arrives). Answered
-    /// with status `unknown_field`; never an error of a reply, whose
-    /// unknown fields are skipped.
     UnknownField,
-    /// A request carries an enum value this version does not know: as an
-    /// unknown field, something this provider cannot honour. Answered
-    /// with status `unknown_field`; in a reply it decodes to the enum's
-    /// `Unknown` variant instead.
     UnknownValue,
-    /// Bytes after the payload's field list.
     TrailingBytes,
 }
 
@@ -85,14 +50,10 @@ impl fmt::Display for DecodeError {
     }
 }
 
-/// Why a value did not encode. The transport reports each as `too_large`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodeError {
-    /// The message would exceed [`MAX_MESSAGE`] or the buffer.
     TooLarge,
-    /// The message would carry more than [`crate::MAX_CAPS`] capabilities.
     TooManyCaps,
-    /// Field lists nested deeper than [`MAX_DEPTH`].
     TooDeep,
 }
 
@@ -106,9 +67,6 @@ impl fmt::Display for EncodeError {
     }
 }
 
-/// Writes values into a byte buffer. A capability writes only its index
-/// here; [`Encode::move_caps`] moves it into the [`CapList`] afterwards, in
-/// the same order.
 pub struct Encoder<'b, C> {
     buf: &'b mut [u8],
     pos: usize,
@@ -118,8 +76,6 @@ pub struct Encoder<'b, C> {
 }
 
 impl<'b, C> Encoder<'b, C> {
-    /// An encoder writing from the start of `buf` (at most
-    /// [`MAX_MESSAGE`] bytes of it), with capability indices from 0.
     pub fn new(buf: &'b mut [u8]) -> Self {
         let n = buf.len().min(MAX_MESSAGE);
         let (buf, _) = buf.split_at_mut(n);
@@ -132,12 +88,10 @@ impl<'b, C> Encoder<'b, C> {
         }
     }
 
-    /// Capability indices written so far.
     pub fn caps(&self) -> usize {
         self.caps
     }
 
-    /// Bytes written so far.
     pub fn len(&self) -> usize {
         self.pos
     }
@@ -146,7 +100,6 @@ impl<'b, C> Encoder<'b, C> {
         self.pos == 0
     }
 
-    /// Appends raw bytes.
     pub fn put(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
         let end = self
             .pos
@@ -158,13 +111,11 @@ impl<'b, C> Encoder<'b, C> {
         Ok(())
     }
 
-    /// Appends a `u32` length or count.
     pub fn put_len(&mut self, n: usize) -> Result<(), EncodeError> {
         let n = u32::try_from(n).map_err(|_| EncodeError::TooLarge)?;
         self.put(&n.to_le_bytes())
     }
 
-    /// Starts a field list; returns the token for [`Encoder::end_list`].
     pub fn begin_list(&mut self) -> Result<usize, EncodeError> {
         if self.depth >= MAX_DEPTH {
             return Err(EncodeError::TooDeep);
@@ -175,16 +126,11 @@ impl<'b, C> Encoder<'b, C> {
         Ok(at)
     }
 
-    /// Forget what was written after byte `to` of the current field list:
-    /// fields at its end that hold their defaults, which a decoder gives
-    /// back from their absence (`spec/IDL.md` section 3). Never anything
-    /// that carries a capability (no such field has a default).
     pub fn truncate(&mut self, to: usize) {
         debug_assert!(to <= self.pos);
         self.pos = to.min(self.pos);
     }
 
-    /// Ends the field list started at `at`, writing its body length.
     pub fn end_list(&mut self, at: usize) -> Result<(), EncodeError> {
         let body = self.pos - at - 4;
         let body = u32::try_from(body).map_err(|_| EncodeError::TooLarge)?;
@@ -193,8 +139,6 @@ impl<'b, C> Encoder<'b, C> {
         Ok(())
     }
 
-    /// Appends the index of the next capability. The capability itself
-    /// moves into the list later ([`Encode::move_caps`]).
     pub fn cap(&mut self, _cap: &C) -> Result<(), EncodeError> {
         if self.caps >= MAX_CAPS {
             return Err(EncodeError::TooManyCaps);
@@ -206,9 +150,6 @@ impl<'b, C> Encoder<'b, C> {
     }
 }
 
-/// Reads values from bytes (borrowed for `'a`) and moves capabilities out of
-/// a capability list (borrowed for `'c`). Copying a decoder copies a read
-/// position; it never copies data.
 pub struct Decoder<'a, 'c, C> {
     buf: &'a [u8],
     pos: usize,
@@ -216,8 +157,6 @@ pub struct Decoder<'a, 'c, C> {
     caps: &'c [Cell<Option<C>>],
     next_cap: usize,
     depth: u32,
-    /// Refuse a field list longer than its fields ([`DecodeError::UnknownField`]):
-    /// how a provider decodes a request.
     strict: bool,
 }
 
@@ -230,8 +169,6 @@ impl<C> Clone for Decoder<'_, '_, C> {
 impl<C> Copy for Decoder<'_, '_, C> {}
 
 impl<'a, 'c, C> Decoder<'a, 'c, C> {
-    /// A decoder over all of `buf`, moving capabilities out of `caps`
-    /// starting at index 0. Capabilities no value took stay in `caps`.
     pub fn new(buf: &'a [u8], caps: &'c mut CapList<C>) -> Self {
         Self::over(buf, caps.cells())
     }
@@ -248,12 +185,10 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// Bytes left in the current field list (or the input).
     pub fn remaining(&self) -> usize {
         self.end - self.pos
     }
 
-    /// Takes the next `n` bytes.
     pub fn take(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
         if n > self.remaining() {
             return Err(DecodeError::Truncated);
@@ -263,15 +198,12 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(s)
     }
 
-    /// Takes the next `N` bytes as an array.
     pub fn take_array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
         let mut a = [0; N];
         a.copy_from_slice(self.take(N)?);
         Ok(a)
     }
 
-    /// Reads a `u32` length or count and checks that at least that many bytes
-    /// remain (every encoded value occupies at least one byte).
     pub fn take_len(&mut self) -> Result<usize, DecodeError> {
         let n = u32::from_le_bytes(self.take_array()?) as usize;
         if n > self.remaining() {
@@ -280,7 +212,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(n)
     }
 
-    /// Starts a field list; returns the token for [`Decoder::end_list`].
     pub fn begin_list(&mut self) -> Result<usize, DecodeError> {
         if self.depth >= MAX_DEPTH {
             return Err(DecodeError::TooDeep);
@@ -292,9 +223,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(saved)
     }
 
-    /// Reads the next field of the current list. A list that ends exactly
-    /// here gives the field's default (an older peer, `spec/IDL.md`
-    /// section 4); a field without default is then [`DecodeError::MissingField`].
     pub fn field<T: Decode<'a, C>>(&mut self) -> Result<T, DecodeError> {
         if self.pos == self.end {
             T::missing().ok_or(DecodeError::MissingField)
@@ -303,8 +231,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// [`Decoder::field`] with an explicit decoding and default: generated
-    /// code uses it for fields that carry a capability, to check its type.
     pub fn field_with<T>(
         &mut self,
         decode: impl FnOnce(&mut Self) -> Result<T, DecodeError>,
@@ -317,7 +243,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// An `option` whose value `decode` reads.
     pub fn option<T>(
         &mut self,
         decode: impl FnOnce(&mut Self) -> Result<T, DecodeError>,
@@ -329,9 +254,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// Ends the current field list, skipping fields this version does not
-    /// know (a newer peer); in a request ([`Decoder::refuse_unknown`]) they
-    /// are [`DecodeError::UnknownField`].
     pub fn end_list(&mut self, saved: usize) -> Result<(), DecodeError> {
         if self.strict && self.pos != self.end {
             return Err(DecodeError::UnknownField);
@@ -342,19 +264,10 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(())
     }
 
-    /// Refuse fields this version does not know from here on: a provider
-    /// decoding a request does, so a newer client's field is never ignored
-    /// (`spec/IDL.md` section 4).
     pub fn refuse_unknown(&mut self) {
         self.strict = true;
     }
 
-    /// Reads a capability index, which must be the next index in encoding
-    /// order, and moves that capability out of the list. With
-    /// `object_type` = `Some(t)`, a capability reporting another object
-    /// type is [`DecodeError::CapType`], and one whose type the transport
-    /// could not tell is [`DecodeError::CapTypeUntold`] (either stays in the
-    /// list): a typed field takes only what is known to be its type.
     pub fn cap(&mut self, object_type: Option<&str>) -> Result<C, DecodeError>
     where
         C: Capability,
@@ -383,10 +296,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(cap)
     }
 
-    /// An enum value outside the variants this version knows was read: in
-    /// a request ([`Decoder::refuse_unknown`]) that is
-    /// [`DecodeError::UnknownValue`], a value this provider cannot honour;
-    /// elsewhere it is kept as the enum's `Unknown` variant.
     pub fn unknown_value(&self) -> Result<(), DecodeError> {
         if self.strict {
             Err(DecodeError::UnknownValue)
@@ -395,7 +304,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// Checks that the input is fully read and every capability referenced.
     pub fn finish(&self) -> Result<(), DecodeError> {
         if self.pos != self.end {
             return Err(DecodeError::TrailingBytes);
@@ -406,10 +314,6 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         Ok(())
     }
 
-    /// This decoder without capabilities: a capability index read through
-    /// it is [`DecodeError::BadCapIndex`]. Array elements are decoded through
-    /// one using [`crate::NoCap`], because they carry no capabilities
-    /// (`spec/IDL.md` section 6).
     pub(crate) fn bytes_only(&self) -> Decoder<'a, 'a, crate::NoCap> {
         Decoder {
             buf: self.buf,
@@ -422,14 +326,10 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
         }
     }
 
-    /// Moves the read position to that of `other`, a [`Decoder::bytes_only`]
-    /// copy that read on.
     pub(crate) fn skip_to<C2>(&mut self, other: &Decoder<'a, '_, C2>) {
         self.pos = other.pos;
     }
 
-    /// Limits this decoder to the bytes read since `start` (a copy taken
-    /// earlier), positioned at `start`.
     pub(crate) fn since(start: Self, now: &Self) -> Self {
         Self {
             end: now.pos,
@@ -438,25 +338,15 @@ impl<'a, 'c, C> Decoder<'a, 'c, C> {
     }
 }
 
-/// A value that encodes into the wire format, in two steps: [`Encode::encode`]
-/// writes the bytes (a capability only its index), then
-/// [`Encode::move_caps`] moves the capabilities into the list in the same
-/// order.
 pub trait Encode<C> {
     fn encode(&self, e: &mut Encoder<'_, C>) -> Result<(), EncodeError>;
 
-    /// Exact encoded byte length of `self` in the wire format.
     fn encoded_len(&self) -> usize;
 
-    /// Whether this is the value an absent field takes ([`Decode::missing`]):
-    /// a field list leaves such fields out at its end. `false` for a type
-    /// without a default.
     fn is_default(&self) -> bool {
         false
     }
 
-    /// Moves every capability of `self` into `caps`, in encoding order. The
-    /// default is for values that carry none.
     fn move_caps(self, caps: &mut CapList<C>)
     where
         Self: Sized,
@@ -465,18 +355,14 @@ pub trait Encode<C> {
     }
 }
 
-/// A value that decodes from the wire format, borrowing from the input `'a`.
 pub trait Decode<'a, C>: Sized {
     fn decode(d: &mut Decoder<'a, '_, C>) -> Result<Self, DecodeError>;
 
-    /// The value an absent appended field takes (`spec/IDL.md` section 4),
-    /// or `None` if the type has no default.
     fn missing() -> Option<Self> {
         None
     }
 }
 
-/// `T::missing()`, callable with the trait's parameters spelled out.
 pub fn missing<'a, C, T: Decode<'a, C>>() -> Option<T> {
     T::missing()
 }
@@ -626,21 +512,16 @@ impl<C: Capability> Encode<C> for C {
     }
 
     fn move_caps(self, caps: &mut CapList<C>) {
-        // The encoder counted at most MAX_CAPS; a full list cannot happen,
-        // and the caller checks the count.
         let _ = caps.push(self);
     }
 }
 
-/// An unchecked `cap`: any object type.
 impl<'a, C: Capability> Decode<'a, C> for C {
     fn decode(d: &mut Decoder<'a, '_, C>) -> Result<Self, DecodeError> {
         d.cap(None)
     }
 }
 
-/// The error type of a method that declares none: it never encodes, and a
-/// reply claiming one is malformed.
 impl<C> Encode<C> for Infallible {
     fn encode(&self, _: &mut Encoder<'_, C>) -> Result<(), EncodeError> {
         match *self {}
@@ -656,7 +537,6 @@ impl<'a, C> Decode<'a, C> for Infallible {
     }
 }
 
-/// A field list of one field: the payload of an `error` reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct One<T>(pub T);
 

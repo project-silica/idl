@@ -1,6 +1,3 @@
-// Retired protocol (M7b reverted). Ordinals 1..=7 remain reserved and are never reused.
-
-/// Retired provisional M7b browser network protocol.
 protocol silica.browser.Net version 3 {
     scopes {
         fetch = 0,

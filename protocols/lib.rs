@@ -1,14 +1,3 @@
-//! Silica's interfaces, for the build script of a package that uses some:
-//!
-//! ```no_run
-//! idlc::build(&silica_interfaces::sources(&["silica/net/tcp.idl"]));
-//! ```
-//!
-//! A package takes them from this one, which it names as it names its other
-//! dependencies, and not from a directory beside its own: what a build script
-//! runs with need not reach any.
-
-/// Every interface: the file's path in this directory, and what it says.
 pub const ALL: &[(&str, &str)] = &[
     ("sample/echo.idl", include_str!("sample/echo.idl")),
     (
@@ -177,10 +166,6 @@ pub const ALL: &[(&str, &str)] = &[
     ),
 ];
 
-/// The interfaces in the files `names`.
-///
-/// # Panics
-/// If there is no such file.
 pub fn sources(names: &[&str]) -> Vec<(&'static str, &'static str)> {
     let source = |name: &&str| {
         *ALL.iter()

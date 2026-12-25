@@ -1,17 +1,8 @@
-//! `array<T>`: a slice when built by the sender, a view of the input when
-//! decoded (decoding allocates nothing).
-
 use core::fmt;
 
 use crate::NoCap;
 use crate::codec::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
-/// An `array<T>` value. Build one with [`Array::new`]; a decoded one is a
-/// view that decodes its elements again when iterated (they were validated
-/// when the array was decoded). Two arrays are equal when their elements are.
-/// Elements carry no capabilities: the language refuses an `array` whose
-/// element type can carry one, for every backend (`spec/IDL.md` sections 2
-/// and 6).
 pub struct Array<'a, T> {
     repr: Repr<'a, T>,
 }
@@ -41,14 +32,12 @@ impl<T> Clone for Repr<'_, T> {
 impl<T> Copy for Repr<'_, T> {}
 
 impl<'a, T> Array<'a, T> {
-    /// An array of the given elements.
     pub const fn new(items: &'a [T]) -> Self {
         Self {
             repr: Repr::Slice(items),
         }
     }
 
-    /// Number of elements.
     pub fn len(&self) -> usize {
         match self.repr {
             Repr::Slice(s) => s.len(),
@@ -60,7 +49,6 @@ impl<'a, T> Array<'a, T> {
         self.len() == 0
     }
 
-    /// The elements, in order.
     pub fn iter(&self) -> ArrayIter<'a, T>
     where
         T: Decode<'a, NoCap> + Clone,
@@ -78,7 +66,6 @@ impl<T> Default for Array<'_, T> {
     }
 }
 
-/// Iterator over an [`Array`]'s elements.
 pub struct ArrayIter<'a, T> {
     repr: Repr<'a, T>,
     index: usize,
@@ -92,8 +79,6 @@ impl<'a, T: Decode<'a, NoCap> + Clone> Iterator for ArrayIter<'a, T> {
             Repr::Slice(s) => s.get(self.index).cloned(),
             Repr::Wire { at, len } => {
                 if self.index < *len {
-                    // Validated when the array was decoded, so this cannot
-                    // fail; if it did, iteration would just end.
                     T::decode(at).ok()
                 } else {
                     None
@@ -118,7 +103,6 @@ impl<'a, T: Encode<C> + Decode<'a, NoCap>, C> Encode<C> for Array<'a, T> {
             }
             Repr::Wire { mut at, len } => {
                 for _ in 0..len {
-                    // Validated when the array was decoded.
                     T::decode(&mut at)
                         .map_err(|_| EncodeError::TooLarge)?
                         .encode(e)?;
@@ -152,8 +136,6 @@ impl<'a, T: Encode<C> + Decode<'a, NoCap>, C> Encode<C> for Array<'a, T> {
 impl<'a, T: Decode<'a, NoCap>, C> Decode<'a, C> for Array<'a, T> {
     fn decode(d: &mut Decoder<'a, '_, C>) -> Result<Self, DecodeError> {
         let len = d.take_len()?;
-        // Elements carry no capabilities: decode them without any, so one
-        // that claims a capability is malformed.
         let start = d.bytes_only();
         let mut at = start;
         for _ in 0..len {

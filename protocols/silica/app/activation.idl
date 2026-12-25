@@ -1,19 +1,8 @@
-// Single-instance application activation and document delivery protocol.
-
-/// Delivered by `sessiond` to an already-running single-instance application
-/// (`single_instance = true` in `silica-app.toml`) when the user re-launches
-/// the app or opens documents associated with its `[[handles]]` MIME types.
-///
-/// The application receives strictly scoped `silica.fs.File` capabilities for
-/// the opened documents—never ambient access to the enclosing directory.
 protocol silica.app.Activation version 1 {
-    /// Why an activation delivery could not be accepted.
     enum Error : u32 {
         busy = 1,
         invalid = 2,
     }
 
-    /// Focus/activate the running instance with optional arguments and up to four
-    /// scoped `silica.fs.File` capabilities (`doc_names` parallels the present docs).
     activate @1 (args: array<string>, doc0: option<cap<Endpoint>>, doc1: option<cap<Endpoint>>, doc2: option<cap<Endpoint>>, doc3: option<cap<Endpoint>>, doc_names: array<string>) -> () error Error;
 }

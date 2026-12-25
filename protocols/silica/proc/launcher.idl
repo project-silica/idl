@@ -1,6 +1,3 @@
-// Retired protocol (M7b reverted). Ordinals 1..=8 remain reserved and are never reused.
-
-/// Retired provisional M7b process launcher protocol.
 protocol silica.proc.Launcher version 2 {
     scopes {
         spawn = 0,

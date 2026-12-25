@@ -3,7 +3,6 @@ use std::path::Path;
 #[test]
 fn schema_json_emits_protocols_types_methods_and_escapes() {
     let src = r#"
-/// Sample "quoted"\path protocol.
 protocol sample.Demo version 2 {
     enum Error : u32 {
         bad_arg = 1,
@@ -21,7 +20,6 @@ protocol sample.Demo version 2 {
     assert!(json.starts_with("{\"schema_version\":1,\"protocols\":[{"));
     assert!(json.contains("\"name\":\"sample.Demo\""));
     assert!(json.contains("\"version\":2"));
-    assert!(json.contains("\"doc\":\"Sample \\\"quoted\\\"\\\\path protocol.\""));
     assert!(json.contains("\"name\":\"bad_arg\",\"value\":1"));
     assert!(json.contains("\"type\":\"array<Item>\""));
     assert!(json.contains("\"type\":\"cap<Frame>\""));

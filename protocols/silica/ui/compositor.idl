@@ -1,45 +1,24 @@
-// Capability-scoped desktop compositor protocol.
-
-/// The desktop compositor: owns displays and input devices, composites optical
-/// glass chrome and application surfaces, renders the bottom Telemetry Rail and
-/// Command Prism, and aggregates the root accessibility tree.
-///
-/// Authority is split into three scopes: `surface` (create windows), `shell`
-/// (session/theme/telemetry/lock/capture control), and `a11y` (read/drive the
-/// root desktop accessibility tree). On `revoked`, the caller's grant was
-/// withdrawn. On `peer_gone`, the compositor restarted; callers reconnect on
-/// the preserved service endpoint and recreate their surfaces.
 protocol silica.ui.Compositor version 11 {
     scopes {
-        /// Create windows (`create_window`). An application holds it only
-        /// through a capability minted by `app_grant`, which names the
-        /// application its windows belong to.
         surface = 0,
-        /// Drive shell chrome, theme, telemetry, lock state, and frame capture.
         shell = 1,
-        /// Inspect and invoke actions on the aggregated desktop accessibility tree.
         a11y = 2,
     }
 
-    /// Semantic desktop visual theme.
     enum Theme : u32 {
         daylight_quartz = 1,
         dark_prism = 2,
     }
 
-    /// Window role passed to `create_window`, `create_panel`, or `create_popup`.
     enum SurfaceRole : u32 {
         normal = 1,
         dialog = 2,
         overlay = 3,
         login = 4,
-        /// Shell-only anchored panel reserving an exclusive zone (version 7).
         panel = 5,
-        /// Parent-anchored popup with explicit dismiss grab (version 7).
         popup = 6,
     }
 
-    /// Screen edge to which a `panel` surface anchors (version 7).
     enum Anchor : u32 {
         none = 0,
         top = 1,
@@ -48,26 +27,17 @@ protocol silica.ui.Compositor version 11 {
         right = 4,
     }
 
-    /// Why a compositor call was refused.
     enum Error : u32 {
         bad_memory = 1,
         too_many_surfaces = 2,
         unknown_surface = 3,
         no_display = 4,
         unsupported = 5,
-        /// `create_window` from a capability that names no application and
-        /// is not the shell's (version 6).
         no_identity = 6,
-        /// `app_grant` for a name that is not an application identifier:
-        /// 1 to 32 bytes of `a-z`, `0-9` and `-`, not starting or ending
-        /// with `-`, as in a package manifest (version 6).
         bad_app_id = 7,
-        /// `app_grant` for one more application than the compositor holds
-        /// identities for (version 6).
         too_many_apps = 8,
     }
 
-    /// Geometry of one active display output.
     struct DisplayInfo {
         id: u32,
         x: i32,
@@ -78,7 +48,6 @@ protocol silica.ui.Compositor version 11 {
         primary: bool,
     }
 
-    /// Geometry of one active display output including logical HiDPI scale (version 10).
     struct DisplayInfoV2 {
         id: u32,
         x: i32,
@@ -90,7 +59,6 @@ protocol silica.ui.Compositor version 11 {
         scale_pct: u32,
     }
 
-    /// Live telemetry fused into the bottom Telemetry Rail tiles.
     struct Telemetry {
         clock_hm: string,
         date_short: string,
@@ -101,7 +69,6 @@ protocol silica.ui.Compositor version 11 {
         active_grants: u32,
     }
 
-    /// One active capability grant shown in the Capability Shield popover.
     struct CapGrantInfo {
         grant_id: u64,
         app_name: string,
@@ -109,14 +76,12 @@ protocol silica.ui.Compositor version 11 {
         revocable: bool,
     }
 
-    /// One installed desktop application discovered from `pkgstore`.
     struct InstalledAppInfo {
         app_id: string,
         name: string,
         version: string,
     }
 
-    /// Live compositor performance and idle-wakeup counters.
     struct Stats {
         frames_rendered: u64,
         idle_wakeups: u64,
@@ -127,7 +92,6 @@ protocol silica.ui.Compositor version 11 {
         locked: bool,
     }
 
-    /// Summary of one open application window in MRU order for the shell Dock & switcher (version 8).
     struct WindowInfo {
         surface_id: u32,
         app_id: string,
@@ -141,7 +105,6 @@ protocol silica.ui.Compositor version 11 {
         height: u32,
     }
 
-    /// Shell-initiated window management action on a surface (version 8).
     enum WindowAction : u32 {
         focus = 1,
         minimize = 2,
@@ -152,7 +115,6 @@ protocol silica.ui.Compositor version 11 {
         maximize = 7,
     }
 
-    /// Global desktop shell shortcut delivered to the shell process via `poll_hotkey` (version 8).
     enum ShellHotkey : u32 {
         none = 0,
         command_prism = 1,
@@ -161,169 +123,69 @@ protocol silica.ui.Compositor version 11 {
         toggle_theme = 4,
     }
 
-    /// Retired in version 6 for `create_window`: the caller no longer names
-    /// the application a window belongs to, and lends the window's event ring
-    /// when the window is created.
     reserved @1;
 
-    /// Query active display outputs and current visual theme.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     displays @2 () -> (displays: array<DisplayInfo>, theme: Theme);
 
-    /// Switch the live desktop theme (`Daylight Quartz` or `Dark Prism`).
-    /// Idempotent and safe to retry after `cancelled`.
     set_theme @3 (theme: Theme) -> () error Error requires shell;
 
-    /// Retired in version 8: the separate `shell` process reads live telemetry directly
-    /// from its sources (`audiod`, `netd`, `sessiond`, clock) instead of relaying through compositor.
     reserved @4;
 
-    /// Toggle locked / login state (hides user windows behind the login surface).
-    /// Idempotent and safe to retry after `cancelled`.
     set_locked @5 (locked: bool) -> () error Error requires shell;
 
-    /// Read compositor frame timing and zero-idle-wakeup telemetry.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     stats @6 () -> (stats: Stats);
 
-    /// Copy the current composited BGRA8888 output framebuffer into a caller-lent
-    /// writable frame (for renderer self-regression snapshots and diagnostics).
-    /// Idempotent and safe to retry after `cancelled`.
     capture_frame @7 (output: u32, pixels: cap<Frame>) -> (width: u32, height: u32, stride: u32) error Error requires shell;
 
-    /// Open an endpoint to the root desktop accessibility tree (dock, Command Prism,
-    /// login card, and all attached application subtrees).
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     open_a11y @8 () -> (a11y: endpoint<silica.ui.A11y>) error Error requires a11y;
 
-    /// Retired in version 8: the separate `shell` process owns Dock, Command Prism, and popovers.
     reserved @9;
 
-    /// Inject a synthetic input event (`kind`: 0 key, 1 rel pointer, 2 abs pointer,
-    /// 3 button, 4 wheel) for shell automation and verification harnesses.
-    /// Not idempotent; do not blindly retry after `cancelled`.
     inject_input @10 (kind: u32, code: u32, value_a: i32, value_b: i32) -> () error Error requires shell;
 
-    /// Retired in version 8: the `shell` process speaks directly to `silica.audio.Mixer:control`.
     reserved @11;
 
-    /// Retired in version 8: the `shell` process reads installed apps from `silica.session.Manager::apps`.
     reserved @12;
 
-    /// How much of the desktop is not settled (version 5): the windows, other
-    /// than minimized ones, that have not presented a frame drawn for their
-    /// latest `Configure` or whose frame is not composited yet, plus one while
-    /// a compositor animation runs. `0` means the screen shows the current
-    /// state of every window.
-    /// Idempotent and safe to retry.
     settled @13 () -> (unsettled: u32) requires shell;
 
-    /// Signal `note` once, as soon as `settled` would answer `0` (at once if
-    /// it already does) (version 5). One waiter per caller: a new watch
-    /// replaces the caller's previous one. Waiting costs the compositor no
-    /// timer: it signals from the composite that settles the last window.
-    /// `bad_memory` when `note` is not a notification the compositor may signal.
-    /// Idempotent and safe to retry after `cancelled`.
     watch_settled @14 (note: cap<Notification>) -> () error Error requires shell;
 
-    /// Create a window (version 6). It belongs to the application the
-    /// caller's capability was minted for by `app_grant`; a capability that
-    /// names no application creates windows only for the shell (`login` and
-    /// `overlay` surfaces), and is `no_identity` otherwise.
-    ///
-    /// `ring` (a writable frame of at least 4 KiB) and `events` are the event
-    /// ring and wakeup notification of `silica.ui.Surface`, in record format
-    /// `ring_version` (`3`; any other is `unsupported`). The window's first
-    /// `Configure` is in the ring before the reply. When the client lets go
-    /// of either, its window goes at once.
-    ///
-    /// `width` and `height` are the size asked for; the compositor's
-    /// `Configure` decides. `min_width` and `min_height` (`0` for none) are
-    /// the smallest size the application lays out in: interactive resizing
-    /// of a floating window stops there. Maximized and tiled sizes follow the
-    /// screen and may be smaller on a small one.
-    /// `bad_memory` when `ring` or `events` is not what it must be.
-    /// On `cancelled`, check whether a duplicate window was created before retrying.
     create_window @15 (title: string, role: SurfaceRole, width: u32, height: u32, min_width: u32, min_height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
 
-    /// Mint a capability through which an application creates its windows
-    /// (version 6). Its holder may call `create_window` (and the calls that
-    /// need no scope), and every window it creates belongs to `app_id`: the
-    /// Dock, the app switcher and accessibility identify the window by it,
-    /// whatever the application calls itself. The same `app_id` always
-    /// names the same application, across compositor restarts too;
-    /// revoking a derived capability ends that holder's access, not the
-    /// application's identity. `too_many_apps` when no more identities fit
-    /// the compositor's kept page (over a hundred, however long);
-    /// `unsupported` when the compositor has no kept page to promise that in.
-    /// Guarantee: no application can create a window that the desktop
-    /// shows as another's.
-    /// Idempotent and safe to retry after `cancelled`.
     app_grant @16 (app_id: string) -> (compositor: endpoint<silica.ui.Compositor>) error Error requires shell;
 
-    /// Create an anchored shell `panel` surface reserving `exclusive_zone`
-    /// logical pixels along `anchor` (version 7). Shell-only: work areas of
-    /// normal windows shrink by the exclusive zone.
     create_panel @17 (anchor: Anchor, exclusive_zone: u32, width: u32, height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires shell;
 
-    /// Create a parent-anchored `popup` surface at `(anchor_x, anchor_y)` in
-    /// `parent_surface_id`'s local coordinates with an explicit dismiss grab
-    /// (outside click or Escape dismisses; parent death dismisses) (version 7).
     create_popup @18 (parent_surface_id: u32, anchor_x: i32, anchor_y: i32, width: u32, height: u32, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
 
-    /// Set the system accent color token index (`0..=7`) propagated via every
-    /// surface's level-triggered state slot (version 7).
     set_accent @19 (accent: u32) -> () error Error requires shell;
 
-    /// List open application windows in MRU focus order for the shell Dock and app switcher (version 8).
-    /// Idempotent and safe to retry.
     windows @20 () -> (windows: array<WindowInfo>) requires shell;
 
-    /// Signal `note` whenever the open window list, focus, titles, tiles, theme, or lock state changes (version 8).
     watch_windows @21 (note: cap<Notification>) -> () error Error requires shell;
 
-    /// Perform a shell window action (`focus`, `minimize`, `restore`, `close`, tile) on `surface_id` (version 8).
     control_window @22 (surface_id: u32, action: WindowAction) -> () error Error requires shell;
 
-    /// Select the active keyboard layout table by ID (`"us"`, `"uk"`, `"de"`, `"fr"`, `"es"`, `"jp"`, `"ar"`) (version 8).
     set_keyboard_layout @23 (layout_id: string) -> () error Error requires shell;
 
-    /// Drain the next global shell hotkey (Super/Command Prism, Super+Tab, Super+L, theme toggle)
-    /// and optionally arm `note` for future hotkeys without polling (version 8).
     poll_hotkey @24 (note: option<cap<Notification>>) -> (hotkey: ShellHotkey) requires shell;
 
-    /// Toggle whether optical glass reduces transparency (Accessibility preference) (version 8).
     set_reduce_transparency @25 (enabled: bool) -> () error Error requires shell;
 
-    /// True when this output supports live selection (version 9).
     variable_mode @26 (output: u32) -> (supported: bool) requires surface | shell;
 
-    /// Change an attached scanout through its current holder.
     select_mode @27 (output: u32, width: u32, height: u32) -> () error Error requires shell;
 
-    /// Apply the session's scale to current and future outputs.
     set_scale @28 (percent: u32) -> () error Error requires shell;
 
-    /// Query active display outputs with HiDPI scale factors and current theme (version 10).
     displays_v2 @29 () -> (displays: array<DisplayInfoV2>, theme: Theme);
 
-    /// Create a parent-anchored `popup` surface with explicit anchor rectangle for
-    /// automatic screen-edge flipping and optional dismiss grab / activation (version 10).
-    /// Setting `grab = false, activate = false` creates non-grabbing tooltips, dropdowns,
-    /// and IME candidate popups that never steal keyboard focus.
     create_popup_v2 @30 (parent_surface_id: u32, anchor_x: i32, anchor_y: i32, anchor_w: u32, anchor_h: u32, width: u32, height: u32, grab: bool, activate: bool, ring: cap<Frame>, events: cap<Notification>, ring_version: u32) -> (surface: endpoint<silica.ui.Surface>, surface_id: u32) error Error requires surface;
 
-    /// Mint a live user-consented `silica.ui.Screencast` endpoint scoped strictly to
-    /// either `target_surface_id` (non-zero window) or `output_id` (display output)
-    /// (version 10). Bound to `watch`: revoking `watch` terminates the stream in O(1).
     open_screencast @31 (target_surface_id: u32, output_id: u32, watch: cap<Notification>) -> (stream: endpoint<silica.ui.Screencast>) error Error requires shell;
 
-    /// Inject composed IME state (`kind`: 1 preedit, 2 commit, 3 cancel, 4 delete_surrounding)
-    /// into the currently focused surface if it enabled `set_text_input` (version 10).
     inject_ime @32 (kind: u32, text: string, cursor_start: u32, cursor_end: u32, delete_before: u32, delete_after: u32) -> () error Error requires shell;
 
-    /// Update tamper-proof Capability Shield privacy HUD indicators drawn directly
-    /// by the compositor above all application windows whenever Camera, Microphone,
-    /// or Screen Share grants are active (version 11).
     set_privacy_indicators @33 (camera: bool, microphone: bool, screen_share: bool) -> () error Error requires shell;
 }

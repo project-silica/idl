@@ -1,30 +1,16 @@
-// Capability-scoped desktop session and login supervisor protocol (`sessiond`).
-
-/// Desktop session supervisor: presents the login screen, unlocks user-scoped
-/// capabilities on authentication, spawns desktop applications with strictly
-/// scoped grants, persists workspace state across restarts, and revokes grants
-/// on demand from the Capability Shield popover.
-///
-/// On `revoked`, the caller lost its session authority. On `peer_gone`,
-/// `sessiond` restarted and restored session state; callers re-query `status`.
 protocol silica.session.Manager version 4 {
     scopes {
-        /// Read session state, preferences, installed apps, and active capability grants.
         observe = 0,
-        /// Authenticate, lock, power, change preferences, launch/force-quit apps, and revoke grants.
         control = 1,
-        /// Launch installed apps or open documents through their declared handlers without session control (version 3).
         launch = 2,
     }
 
-    /// Lifecycle state of the desktop session.
     enum State : u32 {
         locked = 1,
         active = 2,
         restoring = 3,
     }
 
-    /// Why a session request was refused.
     enum Error : u32 {
         bad_credentials = 1,
         locked = 2,
@@ -35,7 +21,6 @@ protocol silica.session.Manager version 4 {
         unsupported_mode = 7,
     }
 
-    /// Status of one desktop application managed by `sessiond`.
     struct AppInfo {
         app_id: string,
         name: string,
@@ -43,7 +28,6 @@ protocol silica.session.Manager version 4 {
         restarts: u32,
     }
 
-    /// One live capability grant held by a desktop application.
     struct GrantRecord {
         grant_id: u64,
         app_id: string,
@@ -52,7 +36,6 @@ protocol silica.session.Manager version 4 {
         active: bool,
     }
 
-    /// Snapshot of current desktop session state.
     struct SessionStatus {
         state: State,
         user: string,
@@ -62,7 +45,6 @@ protocol silica.session.Manager version 4 {
         apps: array<AppInfo>,
     }
 
-    /// Session power / lifecycle action requested through `power` (version 3).
     enum PowerAction : u32 {
         lock = 1,
         log_out = 2,
@@ -70,7 +52,6 @@ protocol silica.session.Manager version 4 {
         shut_down = 4,
     }
 
-    /// Typed user desktop preferences persisted atomically by `sessiond` (version 3).
     struct Preferences {
         dark_theme: bool,
         accent: u8,
@@ -94,7 +75,6 @@ protocol silica.session.Manager version 4 {
         dnd: bool,
     }
 
-    /// Rich metadata for one installed desktop application from `AppManifest` v2 (version 3).
     struct AppEntry {
         app_id: string,
         name: string,
@@ -110,7 +90,6 @@ protocol silica.session.Manager version 4 {
         restarts: u32,
     }
 
-    /// Persisted floating/tiled geometry for one application across compositor restarts (version 3).
     struct WindowGeometry {
         app_id: string,
         x: i32,
@@ -120,92 +99,47 @@ protocol silica.session.Manager version 4 {
         tile: u32,
     }
 
-    /// Query current session state, active theme, and running desktop apps.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     status @1 () -> (status: SessionStatus) requires observe | control;
 
-    /// Unlock the desktop session for `user` with `passphrase`.
-    /// Safe to retry (`already_active` if a prior attempt succeeded).
     login @2 (user: string, passphrase: string) -> () error Error requires control;
 
-    /// Lock the active desktop session immediately.
-    /// Idempotent and safe to retry after `cancelled`.
     lock @3 () -> () error Error requires control;
 
-    /// Launch or focus a desktop application (`"terminal"`, `"files"`, `"settings"`).
-    /// Idempotent for already-running single-instance apps; safe to retry.
     launch @4 (app_id: string) -> () error Error requires control;
 
-    /// List all currently active capability grants held by desktop applications.
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     list_grants @5 () -> (grants: array<GrantRecord>) requires observe | control;
 
-    /// Immediately revoke capability grant `grant_id` (O(1) kernel revocation).
-    /// Idempotent (`unknown_grant` if already revoked) and safe to retry.
     revoke_grant @6 (grant_id: u64) -> () error Error requires control;
 
-    /// Set and persist the user's preferred visual theme (`false` = Daylight Quartz,
-    /// `true` = Dark Prism). Idempotent and safe to retry after `cancelled`.
     set_theme @7 (dark_theme: bool) -> () error Error requires control;
 
-    /// Report whether a local operator credential has been provisioned on sealed
-    /// storage (`configured == false` indicates first-boot account setup mode).
-    /// Idempotent and safe to retry after `peer_gone` or `cancelled`.
     credential_status @8 () -> (configured: bool, user: string) requires observe | control;
 
-    /// Provision initial user credentials (when `configured` is false,
-    /// `current_passphrase` must be empty) or rotate the passphrase (when
-    /// `configured` is true, `current_passphrase` is verified in constant time).
-    /// Persists a salted KDF digest atomically to sealed storage.
     set_credentials @9 (user: string, current_passphrase: string, new_passphrase: string) -> () error Error requires control;
 
-    /// Read the user's current typed desktop preferences (version 3).
-    /// Idempotent and safe to retry.
     get_preferences @10 () -> (prefs: Preferences) requires observe | control;
 
-    /// Replace and atomically persist desktop preferences, notifying watchers and
-    /// propagating theme/accent/scale/layout to the compositor (version 3).
-    /// Idempotent and safe to retry.
     set_preferences @11 (prefs: Preferences) -> () error Error requires control;
 
-    /// Register `note` to be signaled whenever desktop preferences change (version 3).
-    /// Zero polling; idempotent and safe to retry.
     watch_preferences @12 (note: cap<Notification>) -> () error Error requires observe | control;
 
-    /// Execute a session/machine power action (`lock`, `log_out`, `restart`, `shut_down`)
-    /// via `silica.system.Manager::shutdown` for reboot/power-off (version 3).
     power @13 (action: PowerAction) -> () error Error requires control;
 
-    /// Enumerate installed desktop applications with manifest metadata, icon paths,
-    /// handled MIME types, and running status (version 3).
-    /// Idempotent and safe to retry.
     apps @14 () -> (apps: array<AppEntry>) requires observe | control | launch;
 
-    /// Launch or activate `app_id` with optional arguments (version 3).
     launch_with_args @15 (app_id: string, args: array<string>) -> () error Error requires control | launch;
 
-    /// Open a scoped `silica.fs.File` capability in the installed application handling
-    /// `mime_type`, delivering via `silica.app.Activation` if already running (version 3).
     open @16 (file: cap<Endpoint>, name: string, mime_type: string) -> () error Error requires control | launch;
 
-    /// Immediately terminate a misbehaving or hung application instance by `app_id` (version 3).
     force_quit @17 (app_id: string) -> () error Error requires control;
 
-    /// Persist an application's last window geometry for compositor restart restore (version 3).
     set_window_geometry @18 (geom: WindowGeometry) -> () error Error requires control;
 
-    /// Query all persisted per-application window geometries (version 3).
     list_window_geometry @19 () -> (geoms: array<WindowGeometry>) requires observe | control;
 
-    /// Obtain a `silica.ui.Notifications:shell` capability for the desktop shell to
-    /// list, watch, dismiss, respond to, and toggle DND on notifications (version 3).
     open_notifications @20 () -> (notifications: cap<Endpoint>) error Error requires control;
 
-    /// Obtain a read-only `silica.fs.Directory` capability scoped strictly to
-    /// `/home/<user>` for Command Prism search; returns `locked` when locked (version 3).
     open_home @21 () -> (home: cap<Endpoint>) error Error requires observe | control;
 
-    /// Apply a live display mode in the active session without handing
-    /// applications the compositor shell capability (version 4).
     select_mode @22 (output: u32, width: u32, height: u32) -> () error Error requires control;
 }

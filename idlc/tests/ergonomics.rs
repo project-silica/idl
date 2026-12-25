@@ -1,11 +1,3 @@
-//! End-to-end tests for IDL v2 codegen ergonomics (M4-03):
-//! - `scopes`, `requires`, `deprecated`, `Status::PermissionDenied`
-//! - `Caller` badge and `ReplyOrPark` in `dispatch_with_caller` / `dispatch_scoped`
-//! - `NoCap` `Array<'a, T>` (zero `<C>` generic parameter)
-//! - `encoded_len()` exactness including trailing-default omission
-//! - `TypedEndpoint<C>` zero-cost protocol tagging
-//! - `BorrowedClient<'b, T, C>` buffer-decoupled client
-
 use std::path::Path;
 
 use silica_idl_rt::{
@@ -131,7 +123,6 @@ fn scopes_and_permission_denied_enforced() {
     assert_eq!(vault::scope::WRITE, 2);
     assert_eq!(vault::scope::ADMIN, 4);
 
-    // Caller with no scopes is refused with PermissionDenied on `get`.
     let mut client = vault::Client::from(ScopedLoopback {
         server: VaultImpl {
             park_watch: false,
@@ -144,7 +135,6 @@ fn scopes_and_permission_denied_enforced() {
         Err(CallError::Transport(TransportError::PermissionDenied))
     );
 
-    // Caller with READ can `get` but cannot `put` (needs READ & WRITE or ADMIN).
     client.core.transport.caller = Caller::new(vault::scope::READ);
     assert_eq!(client.get("ok"), Ok(vault::GetReply { val: 42 }));
     assert_eq!(
@@ -152,18 +142,15 @@ fn scopes_and_permission_denied_enforced() {
         Err(CallError::Transport(TransportError::PermissionDenied))
     );
 
-    // Caller with WRITE alone still cannot `put` (needs READ & WRITE).
     client.core.transport.caller = Caller::new(vault::scope::WRITE);
     assert_eq!(
         client.put("ok", 1),
         Err(CallError::Transport(TransportError::PermissionDenied))
     );
 
-    // Caller with READ | WRITE can `put`.
     client.core.transport.caller = Caller::new(vault::scope::READ | vault::scope::WRITE);
     assert_eq!(client.put("ok", 1), Ok(vault::PutReply {}));
 
-    // Caller with ADMIN satisfies both `read | admin` and `read & write | admin`.
     client.core.transport.caller = Caller::new(vault::scope::ADMIN);
     assert_eq!(client.get("ok"), Ok(vault::GetReply { val: 42 }));
     assert_eq!(client.put("ok", 2), Ok(vault::PutReply {}));
@@ -181,7 +168,6 @@ fn caller_server_and_reply_or_park() {
         .encode_message(&mut req, &mut caps)
         .unwrap();
 
-    // Denied caller gets Replied(16) with Status::PermissionDenied, not Parked.
     let mut rep = [0u8; 64];
     let mut rcaps = CapList::new();
     let res = vault::dispatch_with_caller(
@@ -197,7 +183,6 @@ fn caller_server_and_reply_or_park() {
     assert_eq!(hdr.status, Status::PermissionDenied);
     assert_eq!(server.last_caller, 0);
 
-    // Authorized caller parks when handler returns ReplyOrPark::Park.
     let badge = vault::scope::READ | (0xABCD << 16);
     let res = vault::dispatch_with_caller(
         &mut server,
@@ -211,7 +196,6 @@ fn caller_server_and_reply_or_park() {
     assert_eq!(res.replied_len(), None);
     assert_eq!(server.last_caller, badge);
 
-    // Non-parking handler replies normally.
     server.park_watch = false;
     let res = vault::dispatch_with_caller(
         &mut server,
@@ -276,16 +260,15 @@ fn encoded_len_matches_wire_bytes() {
     let actual = req.encode_message(&mut buf, &mut caps).unwrap();
     assert_eq!(expected, actual);
 
-    // Trailing-default omission: key="" and val=0 => empty field list (4-byte length = 0).
     let empty_put = vault::PutRequest { key: "", val: 0 };
     let expected_empty = empty_put.encoded_len();
     let actual_empty = empty_put.encode_message(&mut buf, &mut caps).unwrap();
     assert_eq!(expected_empty, actual_empty);
-    assert_eq!(actual_empty, 20); // 16-byte header + 4-byte empty field list
+    assert_eq!(actual_empty, 20);
 }
 
 #[test]
-fn check_compat_docs_and_schema_for_scopes_and_deprecated() {
+fn check_compat_and_schema_for_scopes_and_deprecated() {
     let v1 = r#"
 protocol test.Vault version 1 {
     scopes { read = 0, write = 1 }
@@ -319,7 +302,6 @@ protocol test.Vault version 2 {
     assert!(!idlc::compat::check_compat(&p1, &p2_bit).is_empty());
     assert!(!idlc::compat::check_compat(&p1, &p2_req).is_empty());
 
-    // Semantic errors: undeclared scope, bit >= 64, duplicate scopes block.
     let bad = r#"
 protocol test.Bad version 1 {
     scopes { read = 0, too_high = 64 }
@@ -333,13 +315,11 @@ protocol test.Bad version 1 {
     assert!(msgs.iter().any(|m| m.contains("duplicate `scopes`")));
     assert!(msgs.iter().any(|m| m.contains("not declared in `scopes`")));
 
-    // Schema JSON includes scopes, requires, deprecated.
     let schema = idlc::schemagen::json(std::slice::from_ref(&p2_ok));
     assert!(schema.contains("\"scopes\":[{\"name\":\"read\",\"bit\":0"));
     assert!(schema.contains("\"requires\":[[\"read\"]]"));
     assert!(schema.contains("\"deprecated\":\"use v2\""));
 
-    // Docs include Scopes table, Requires, Deprecated, permission_denied.
     let doc = idlc::docgen::markdown(&p2_ok);
     assert!(doc.contains("## Scopes"));
     assert!(doc.contains("Requires scope: `read`"));

@@ -1,41 +1,20 @@
-// Capability-native 3D/compute GPU device protocol (`virtio-gpu` Venus/3D and native GPUs).
-
-/// Capability-scoped GPU device (`silica.gpu.Device`).
-///
-/// Clients receive a badged, `CapNotice`-watched, memory-budgeted endpoint minted
-/// via `delegate` (Move #2 + Move #3 + Move #4). Every context, buffer, and fence
-/// created through that endpoint is isolated to the caller's badge and charged
-/// against its `mem_budget_bytes`. Revoking the delegation `watch` notification
-/// tears down every context, unrefs every GPU resource, cancels pending fences,
-/// and rejects all further calls in O(1) without affecting other clients or the
-/// desktop compositor.
 protocol silica.gpu.Device version 1 {
-    /// Why a GPU device call failed or was refused.
     enum Error : u32 {
-        /// The caller's capability was revoked or does not allow this operation.
         refused = 1,
-        /// An argument (capset, flags, budget, or name) was out of range.
         invalid_arg = 2,
-        /// Client memory budget or driver resource table is exhausted.
         out_of_memory = 3,
-        /// The GPU hardware rejected the command or failed.
         hardware = 4,
-        /// The requested capset or 3D feature is not supported by this hardware.
         unsupported = 5,
-        /// Too many concurrent contexts or operations are active.
         busy = 6,
-        /// A supplied Frame or Notification capability was invalid or too small.
         bad_memory = 7,
     }
 
-    /// One advertised hardware capability set (e.g. Virtio-GPU `CAPSET_VENUS = 4`).
     struct CapsetInfo {
         capset_id: u32,
         max_version: u32,
         max_size: u32,
     }
 
-    /// Hardware capabilities and per-client resource ceilings.
     struct DeviceInfo {
         name: string,
         vendor_id: u32,
@@ -51,23 +30,13 @@ protocol silica.gpu.Device version 1 {
         blob_alignment: u32,
     }
 
-    /// Query hardware name, PCI identity, feature flags, and resource ceilings.
     info @1 () -> (info: DeviceInfo);
 
-    /// List advertised GPU capability sets (e.g. VirGL, Venus).
     capsets @2 () -> (capsets: array<CapsetInfo>);
 
-    /// Read the raw capability descriptor bytes for `(capset_id, capset_version)`.
     get_capset @3 (capset_id: u32, capset_version: u32) -> (data: bytes) error Error;
 
-    /// Create an isolated GPU rendering/compute context (`silica.gpu.Context`)
-    /// initialized for `capset_id` (e.g. `4` for Venus) and bound to the caller's
-    /// delegation and memory budget.
     create_context @4 (capset_id: u32, flags: u32, name: string) -> (context: cap<Endpoint>) error Error;
 
-    /// Mint an isolated, `CapNotice`-watched, memory-budgeted `silica.gpu.Device`
-    /// endpoint bound to `watch`. Only the root holder (`sessiond` / `devmgr`)
-    /// may delegate; revoking `watch` tears down all contexts and buffers minted
-    /// through the delegated endpoint in O(1).
     delegate @5 (watch: cap<Notification>, mem_budget_bytes: u64) -> (device: cap<Endpoint>) error Error;
 }
