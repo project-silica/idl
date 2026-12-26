@@ -8,6 +8,6 @@ permissions:
   contents: read
 jobs:
   check:
-    uses: project-silica/.github/.github/workflows/pre-merge.yml@main
+    uses: project-silica/.github/.github/workflows/alone.yml@main
     with:
       repo: idl
